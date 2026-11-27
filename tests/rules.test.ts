@@ -1,0 +1,56 @@
+import { test, expect } from 'claude-code/testing'
+import { usageAction, alphaAlive, isProgress, stopDecision, needsHandover, summaryLine, GATE_TEXT } from '../hooks/lib/rules'
+import type { PackFile, AlphaFile } from '../hooks/lib/types'
+
+const pack = (o: Partial<PackFile> = {}): PackFile => ({
+  name: 'p', sessionId: null, branch: null, worktree: null, status: 'working', contextPct: null, lastStep: '', question: null,
+  checks: [], lastFromAlpha: null, blocksInRow: 0, totalBlocks: 0, progressSinceBlock: false, userStop: false, updatedAt: '', ...o,
+})
+const live = { alphaAlive: true, paused: false }
+const alpha = (five: number | null, week: number | null): AlphaFile => ({
+  sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: five, week, resetsAt: null }, paused: null,
+})
+
+test('usageAction', async () => {
+  expect(usageAction(null, null)).toBe('ok')
+  expect(usageAction(84.9, 10)).toBe('ok')
+  expect(usageAction(85, 10)).toBe('no-new')
+  expect(usageAction(95, 10)).toBe('pause')
+  expect(usageAction(50, 98)).toBe('pause')
+})
+
+test('alphaAlive', async () => {
+  const now = Date.parse('2026-01-01T00:10:00Z')
+  expect(alphaAlive(null, now)).toBe(false)
+  expect(alphaAlive(new Date(now - 179_000).toISOString(), now)).toBe(true)
+  expect(alphaAlive(new Date(now - 181_000).toISOString(), now)).toBe(false)
+})
+
+test('isProgress', async () => {
+  for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash']) expect(isProgress(t)).toBe(true)
+  for (const t of ['Read', 'Grep', 'Glob', 'WebFetch']) expect(isProgress(t)).toBe(false)
+})
+
+test('stopDecision', async () => {
+  expect(stopDecision(pack(), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
+  for (const status of ['waiting', 'review', 'approved'] as const)
+    expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack(), { ...live, paused: true })).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack(), { ...live, alphaAlive: false })).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack({ userStop: true }), live)).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack({ blocksInRow: 3, progressSinceBlock: false }), live)).toEqual({ kind: 'release', markStuck: true })
+  expect(stopDecision(pack({ blocksInRow: 3, progressSinceBlock: true }), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
+})
+
+test('needsHandover', async () => {
+  expect(needsHandover(39.9)).toBe(false)
+  expect(needsHandover(40)).toBe(true)
+  expect(needsHandover(null)).toBe(false)
+})
+
+test('summaryLine', async () => {
+  const ps = [pack(), pack({ status: 'stuck' }), pack()]
+  expect(summaryLine(ps, alpha(62, 41))).toBe('3 pack · 1 needs you · 5h 62% · week 41%')
+  expect(summaryLine(ps, alpha(null, null))).toBe('3 pack · 1 needs you · usage –')
+  expect(summaryLine(ps, null)).toBe('3 pack · 1 needs you · usage –')
+})

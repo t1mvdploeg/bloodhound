@@ -1,0 +1,16 @@
+{
+  "name": "watchdog",
+  "description": "watchdog: one Claude Code session directs, checks and approves the work of your other sessions.",
+  "owner": {
+    "name": "Tim van der Ploeg",
+    "url": "https://github.com/t1mvdploeg"
+  },
+  "plugins": [
+    {
+      "name": "watchdog",
+      "version": "0.1.0",
+      "source": "./",
+      "description": "One alpha session plans the work, starts pack sessions in their own worktrees, answers their questions and reviews their work before they may stop."
+    }
+  ]
+}

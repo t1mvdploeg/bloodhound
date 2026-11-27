@@ -1,0 +1,7 @@
+export type Role = 'alpha' | 'pack' | 'none'
+export type PackStatus = 'working' | 'waiting' | 'review' | 'rejected' | 'approved' | 'stuck' | 'paused'
+export interface Limits { noNewAt: number; pause5hAt: number; pauseWeekAt: number; maxPack: number; handoverAt: number; aliveMs: number; maxBlocks: number; maxTotalBlocks: number }
+export const LIMITS: Limits = { noNewAt: 85, pause5hAt: 95, pauseWeekAt: 98, maxPack: 3, handoverAt: 40, aliveMs: 180_000, maxBlocks: 3, maxTotalBlocks: 12 }
+export interface RunFile { id: string; goal: string; createdAt: string; mandate: string; decisions: string[]; criteria: string[] }
+export interface AlphaFile { sessionName: string; heartbeat: string; contextPct: number | null; usage: { fiveHour: number | null; week: number | null; resetsAt: string | null }; paused: null | { until: string | null; reason: string; by?: 'five' | 'week' }; notified?: { handover?: boolean; stuck?: string[]; noNew?: boolean } }
+export interface PackFile { name: string; sessionId: string | null; branch: string | null; worktree: string | null; status: PackStatus; contextPct: number | null; lastStep: string; question: string | null; checks: { name: string; ok: boolean }[]; lastFromAlpha: string | null; blocksInRow: number; totalBlocks: number; usage?: { fiveHour: number | null; week: number | null; at: string }; progressSinceBlock: boolean; userStop: boolean; updatedAt: string }

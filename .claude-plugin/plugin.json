@@ -1,0 +1,6 @@
+{
+  "name": "watchdog",
+  "version": "0.1.0",
+  "description": "One Claude Code session directs, checks and approves the work of your other sessions.",
+  "types": "./types/index.d.ts"
+}
