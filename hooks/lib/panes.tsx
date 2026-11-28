@@ -94,7 +94,8 @@ function head(p: PaneT, sub?: string) {
   p.logo(); p.blank()
   const name = p.W >= len(NAME[0]!) ? NAME : NAME_STACKED  // the one-line word is 40 columns; narrower panes stack it
   const w = Math.max(...name.map(len)), off = Math.floor((p.W - w) / 2)
-  for (const line of name) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch, { fg: ch === '░' ? K.mid : '#f0f2f5' }) }); p.r++ }
+  // ▉ leaves a seam between blocks and ⣿ is a coarse dot grid: the closest a terminal gets to the reference rendering
+  for (const line of name) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch === '█' ? '▉' : ch === '░' ? '⣿' : ch, { fg: ch === '░' ? K.mid : '#f0f2f5' }) }); p.r++ }
   if (sub) p.center(p.r++, sub, { fg: K.dim })
   p.blank()
 }

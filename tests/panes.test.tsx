@@ -96,17 +96,18 @@ test('header: the head, then the pagga name, dots grey and letters bright', () =
   expect(rows[0]!.trim()).toBe('████████▄')
   expect(l[0]!.at(-1)).toEqual(['████████▄', '#d1d9e0'])
   const n = LOGO.length + 1
-  expect(rows.slice(n, n + 3)).toEqual(NAME)  // 40 columns: the one-line word, edge to edge
+  const drawn = (x: string) => x.replace(/█/g, '▉').replace(/░/g, '⣿')
+  expect(rows.slice(n, n + 3)).toEqual(NAME.map(drawn))  // 40 columns: the one-line word, edge to edge
   const runs = l[n]!
   const col = (c: string) => runs.filter((r) => r[1] === c).map((r) => r[0]).join('')
-  expect(col('#8b949e').replace(/░/g, '')).toBe('')
-  expect(col('#f0f2f5')).not.toContain('░')
+  expect(col('#8b949e').replace(/⣿/g, '')).toBe('')
+  expect(col('#f0f2f5')).not.toContain('⣿')
 })
 
 test('header: under 40 columns the name stacks BLOOD over HOUND', () => {
   const rows = plain(alphaLines(v(), t0, 30))
   const n = LOGO.length + 1
-  expect(rows.slice(n, n + 6).map((x) => x.trim())).toEqual(NAME_STACKED)
+  expect(rows.slice(n, n + 6).map((x) => x.trim())).toEqual(NAME_STACKED.map((x) => x.replace(/█/g, '▉').replace(/░/g, '⣿')))
 })
 
 test('narrow pane (30 columns): shorter status words, margin 1, nothing wider than the pane', () => {
