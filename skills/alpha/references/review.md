@@ -2,13 +2,18 @@
 
 Keep your own context small: let subagents run raw test output and browser work.
 
-1. `git log` and `git status` of the pack's branch: commits exist, tree is clean, nothing outside the brief's scope.
-2. Typecheck and tests in the pack's worktree, compared with the baseline the pack measured. "Green" often means "no new red tests". Rerun a red test once before judging it.
+1. `git log` and `git status` of the pack's branch: commits exist, tree is clean, nothing outside the brief's scope. Note the commit you are judging; the verdict pins it.
+2. Typecheck and tests in the pack's worktree, compared with the baseline the pack recorded. "Green" often means "no new red tests". Rerun a red test once before judging it. Reuse a result already recorded for this commit.
 3. UI: dispatch a subagent with its own browser profile (never touch other browsers), screenshots at the widths named in the criteria. Look at them yourself.
-4. Judgement work (design, copy, "is this ugly"): dispatch a subagent on the strongest available model. A weaker model's taste is not enough.
+4. Review pups (when the user agreed at intake): two Opus 5.5 reviewers in parallel, one for design (is it good, is it ugly, would it ship), one for function and test coverage (does it work, what is untested). Give each the branch, the code and the screens, plus the brief's criteria. Do not give them your conclusion or the pack's: independent eyes find what the builder called done. Ask for a numbered list of findings, each with file, screen or test and expected versus actual.
 5. Go through every acceptance criterion explicitly and mark it met or not met, with evidence. Check the quality bar, not only the checklist.
 6. Verify the pack's reported numbers yourself.
 
-Verdict, in `log.md` and to the pack:
-- all met: `[watchdog] approved`
-- otherwise: `[watchdog] rejected: 1) ... 2) ...` Each item concrete and checkable (file, screen, width, test name, expected vs. actual). No vague remarks.
+Checkpoints (`checkpoint from <name>: <piece>`) get the short version: steps 1, 2 and the piece's own criteria, no pups.
+
+Verdict: always the `verdict` tool, never a typed prefix. Also write one line in `log.md`.
+- all met: `verdict({ pack, approved: true, notes, commit })` with the commit you reviewed. The commit is pinned: a later commit reopens the pack.
+- otherwise: `verdict({ pack, approved: false, notes })` where notes is `1) ... 2) ...`. Each item concrete and checkable (file, screen, width, test name, expected vs. actual). No vague remarks.
+- checkpoint: add `piece` to either form; the pack keeps working.
+
+After the third rejection the result tells you to ask the user: push a notification and ask instead of another round.

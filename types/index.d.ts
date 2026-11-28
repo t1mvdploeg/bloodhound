@@ -1,9 +1,9 @@
-// Contract of the watchdog plugin: nouns added to `$` come here in later tasks.
-export type WatchdogRole = 'alpha' | 'pack'
+// Contract of the bloodhound plugin: nouns added to `$` come here in later tasks.
+export type BloodhoundRole = 'alpha' | 'pack'
 
 declare module 'claude-code' {
   interface PluginState {
-    watchdog: {
+    bloodhound: {
       role: { role: 'alpha' | 'pack' | 'none'; run: string | null; name: string | null }
       // What the panes show, refreshed by a timer from the run folder; `ok: false` means the folder could not be read.
       view: null | {

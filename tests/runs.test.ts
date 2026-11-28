@@ -1,6 +1,7 @@
 import { test, expect } from 'claude-code/testing'
-import { readJson, writeJson, listPacks, newPack, readPack, writePack, runDir } from '../hooks/lib/runs'
+import { readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug } from '../hooks/lib/runs'
 import { getRole, setRole } from '../hooks/lib/role'
+import { LIMITS } from '../hooks/lib/types'
 
 // The test `$` has no fs, env or state noun (only the hooks' environment does), and `on('fs.read')`
 // answers nothing, so these tests hand the functions a small in-memory `$`. The lib types are loose for this.
@@ -26,6 +27,13 @@ test('readJson: missing or broken file gives null', async () => {
   expect(await readJson($, '/b.json')).toEqual({ x: 1 })
 })
 
+test('readJson falls back to the tmp copy', async () => {
+  const { $ } = fake({ '/a.json.tmp': '{"x":2}', '/b.json': '{kapot', '/b.json.tmp': '{"x":3}', '/c.json': '{"x":1}', '/c.json.tmp': '{"x":9}' })
+  expect(await readJson($, '/a.json')).toEqual({ x: 2 })
+  expect(await readJson($, '/b.json')).toEqual({ x: 3 })
+  expect(await readJson($, '/c.json')).toEqual({ x: 1 })
+})
+
 test('writeJson writes the tmp file first', async () => {
   const { $, files, writes } = fake()
   await writeJson($, '/x.json', { a: 1 })
@@ -34,14 +42,14 @@ test('writeJson writes the tmp file first', async () => {
 })
 
 test('listPacks skips a broken file', async () => {
-  const dir = '/home/.claude/watchdog/runs/r1/pack'
+  const dir = '/home/.claude/bloodhound/runs/r1/pack'
   const { $ } = fake({ [`${dir}/a.json`]: JSON.stringify(newPack('a')), [`${dir}/b.json`]: '{kapot' }, { USERPROFILE: '/home' })
   expect((await listPacks($, 'r1')).map((p) => p.name)).toEqual(['a'])
 })
 
 test('getRole: none, env, and state wins over env', async () => {
   expect(await getRole(fake().$)).toEqual({ role: 'none', run: null, name: null })
-  const env = { WATCHDOG_ROLE: 'pack' }
+  const env = { BLOODHOUND_ROLE: 'pack' }
   const f = fake({}, env)
   expect((await getRole(f.$)).role).toBe('pack')
   await setRole(f.$, { role: 'alpha', run: 'r1', name: null })
@@ -57,4 +65,31 @@ test('run ids and pack names are validated before they become paths', async () =
   await writePack($, 'r1', newPack('ok_1'))
   expect(writes.every((w) => w.includes('/pack/ok_1.json'))).toBe(true)
   expect((await readPack($, 'r1', 'ok_1'))?.name).toBe('ok_1')
+})
+
+test('limitsFor merges run limits', async () => {
+  expect(limitsFor(null)).toEqual(LIMITS)
+  expect(limitsFor({ limits: { silentMin: 5 } } as any)).toEqual({ ...LIMITS, silentMin: 5 })
+  expect(LIMITS).toMatchObject({ packHandoverAt: 40, silentMin: 30, maxRejections: 3 })
+})
+
+test('verdict file: round trip under verdicts/<pack>.json; missing gives null', async () => {
+  const { $, files } = fake({}, { USERPROFILE: '/h' })
+  expect(await readVerdict($, 'r1', 'p')).toBe(null)
+  const v = { pack: 'p', approved: true, notes: 'n', commit: 'abc', piece: null, at: 'T', round: 1 }
+  await writeVerdict($, 'r1', v)
+  expect(JSON.parse(files['/h/.claude/bloodhound/runs/r1/verdicts/p.json'] as string)).toEqual(v)
+  expect(await readVerdict($, 'r1', 'p')).toEqual(v)
+  await expect(writeVerdict($, 'r1', { ...v, pack: '../x' })).rejects.toThrow()
+})
+
+test('newPack: build defaults and extra', async () => {
+  expect(newPack('a')).toMatchObject({ kind: 'build', cwd: null, dependsOn: [], fields: [], report: null, baseline: null, pinned: null, rejections: 0, status: 'working' })
+  expect(newPack('a', { kind: 'research', status: 'planned' })).toMatchObject({ kind: 'research', status: 'planned' })
+})
+
+test('slug: lowercase words, cut at max without a trailing dash', () => {
+  expect(slug('Build the Thing, now!', 40)).toBe('build-the-thing-now')
+  expect(slug('abc def', 4)).toBe('abc')
+  expect(slug('!!!', 24)).toBe('')
 })

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a git-tracked file holds a home-directory path, or a term from the file named by WATCHDOG_PRIVATE_TERMS.
+// Fails when a git-tracked file holds a home-directory path, or a term from the file named by BLOODHOUND_PRIVATE_TERMS.
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -19,11 +19,11 @@ export function leaks(name, text, patterns) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const termsFile = process.env.WATCHDOG_PRIVATE_TERMS;
+  const termsFile = process.env.BLOODHOUND_PRIVATE_TERMS;
   const patterns = [...ALWAYS, ...(termsFile ? termPatterns(readFileSync(termsFile, 'utf8')) : [])];
   const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
   const hits = files.filter((f) => existsSync(f)).flatMap((f) => leaks(f, readFileSync(f, 'utf8'), patterns));
   for (const h of hits) console.log(h);
-  console.log(`${hits.length} leaks${termsFile ? '' : ' (paths only; set WATCHDOG_PRIVATE_TERMS for terms)'}`);
+  console.log(`${hits.length} leaks${termsFile ? '' : ' (paths only; set BLOODHOUND_PRIVATE_TERMS for terms)'}`);
   process.exit(hits.length ? 1 : 0);
 }

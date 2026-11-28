@@ -1,4 +1,5 @@
-import type { AlphaFile, PackFile, RunFile } from './types'
+import { LIMITS } from './types'
+import type { AlphaFile, Limits, PackFile, RunFile, Verdict } from './types'
 
 // Loose on purpose: every function only needs fs and env of the engine's `$`.
 type Dollar = {
@@ -8,14 +9,15 @@ type Dollar = {
 
 export async function root($: Dollar): Promise<string> {
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
-  return `${home.split(String.fromCharCode(92)).join('/')}/.claude/watchdog`
+  return `${home.split(String.fromCharCode(92)).join('/')}/.claude/bloodhound`
 }
 // Run ids and pack names end up in file paths: letters, digits, `_` and `-` only (no `..`, no separators).
 const SAFE = /^[A-Za-z0-9_-]{1,40}$/
 export function safeId(v: string, what = 'id'): string {
-  if (!SAFE.test(v)) throw new Error(`watchdog: invalid ${what}`)
+  if (!SAFE.test(v)) throw new Error(`bloodhound: invalid ${what}`)
   return v
 }
+export const slug = (s: string, max: number) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '')
 export async function runDir($: Dollar, id: string) { return `${await root($)}/runs/${safeId(id, 'run id')}` }
 
 export async function currentRun($: Dollar): Promise<string | null> {
@@ -27,7 +29,9 @@ export async function setCurrentRun($: Dollar, id: string | null): Promise<void>
 }
 
 export async function readJson<T>($: Dollar, path: string): Promise<T | null> {
-  try { return JSON.parse(await $.fs.read(path)) as T } catch { return null }
+  const parse = async (p: string) => JSON.parse(await $.fs.read(p)) as T
+  // backup against a torn write; the fs API has no rename
+  try { return await parse(path) } catch { return parse(`${path}.tmp`).catch(() => null) }
 }
 // shortcut: $.fs has no rename, so this writes tmp and then the target (not atomic); upgrade when the engine adds rename.
 export async function writeJson($: Dollar, path: string, value: unknown): Promise<void> {
@@ -57,7 +61,12 @@ export async function appendLog($: Dollar, id: string, line: string): Promise<vo
   await $.fs.write(path, `${old}${line}\n`)
 }
 
-export const newPack = (name: string): PackFile => ({
+export async function readVerdict($: Dollar, id: string, pack: string) { return readJson<Verdict>($, `${await runDir($, id)}/verdicts/${safeId(pack, 'pack name')}.json`) }
+export async function writeVerdict($: Dollar, id: string, v: Verdict) { return writeJson($, `${await runDir($, id)}/verdicts/${safeId(v.pack, 'pack name')}.json`, v) }
+export const limitsFor = (run: RunFile | null): Limits => ({ ...LIMITS, ...run?.limits })
+
+export const newPack = (name: string, extra: Partial<PackFile> = {}): PackFile => ({
   name, sessionId: null, branch: null, worktree: null, status: 'working', contextPct: null, lastStep: '', question: null,
   checks: [], lastFromAlpha: null, blocksInRow: 0, totalBlocks: 0, progressSinceBlock: false, userStop: false, updatedAt: new Date().toISOString(),
+  kind: 'build', cwd: null, dependsOn: [], fields: [], report: null, lastProgressAt: new Date().toISOString(), baseline: null, pinned: null, rejections: 0, ...extra,
 })

@@ -16,11 +16,12 @@ export function alphaAlive(heartbeat: string | null, nowMs: number, l: Limits = 
   return !Number.isNaN(t) && nowMs - t < l.aliveMs
 }
 
-export const isProgress = (tool: string): boolean => ['Edit', 'Write', 'NotebookEdit', 'Bash'].includes(tool)
+// Pups' tool calls arrive in the pack's own session, so research tools keep a researching pack from looking silent.
+export const isProgress = (tool: string): boolean => ['Edit', 'Write', 'NotebookEdit', 'Bash', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'Read', 'Grep', 'Glob'].includes(tool)
 
 export function stopDecision(p: PackFile, ctx: { alphaAlive: boolean; paused: boolean }, l: Limits = LIMITS):
   { kind: 'block'; reason: string } | { kind: 'release'; markStuck: boolean } {
-  if (['waiting', 'review', 'approved'].includes(p.status) || ctx.paused || !ctx.alphaAlive || p.userStop)
+  if (['waiting', 'review', 'approved', 'pups', 'handover'].includes(p.status) || ctx.paused || !ctx.alphaAlive || p.userStop)
     return { kind: 'release', markStuck: false }
   // The total cap ignores progress: a pack that answers every block with a command must still end up stuck.
   if ((p.totalBlocks ?? 0) >= l.maxTotalBlocks) return { kind: 'release', markStuck: true }

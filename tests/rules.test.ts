@@ -1,11 +1,9 @@
 import { test, expect } from 'claude-code/testing'
 import { usageAction, alphaAlive, isProgress, stopDecision, needsHandover, summaryLine, GATE_TEXT } from '../hooks/lib/rules'
+import { newPack } from '../hooks/lib/runs'
 import type { PackFile, AlphaFile } from '../hooks/lib/types'
 
-const pack = (o: Partial<PackFile> = {}): PackFile => ({
-  name: 'p', sessionId: null, branch: null, worktree: null, status: 'working', contextPct: null, lastStep: '', question: null,
-  checks: [], lastFromAlpha: null, blocksInRow: 0, totalBlocks: 0, progressSinceBlock: false, userStop: false, updatedAt: '', ...o,
-})
+const pack = (o: Partial<PackFile> = {}): PackFile => newPack('p', o)
 const live = { alphaAlive: true, paused: false }
 const alpha = (five: number | null, week: number | null): AlphaFile => ({
   sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: five, week, resetsAt: null }, paused: null,
@@ -27,14 +25,17 @@ test('alphaAlive', async () => {
 })
 
 test('isProgress', async () => {
-  for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash']) expect(isProgress(t)).toBe(true)
-  for (const t of ['Read', 'Grep', 'Glob', 'WebFetch']) expect(isProgress(t)).toBe(false)
+  for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'Read', 'Grep', 'Glob']) expect(isProgress(t)).toBe(true)
+  for (const t of ['TodoWrite', 'Skill']) expect(isProgress(t)).toBe(false)
 })
 
 test('stopDecision', async () => {
   expect(stopDecision(pack(), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
   for (const status of ['waiting', 'review', 'approved'] as const)
     expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
+  for (const status of ['pups', 'handover'] as const)
+    expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack({ status: 'planned' }), live)).toEqual({ kind: 'block', reason: GATE_TEXT }) // like working
   expect(stopDecision(pack(), { ...live, paused: true })).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack(), { ...live, alphaAlive: false })).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack({ userStop: true }), live)).toEqual({ kind: 'release', markStuck: false })

@@ -1,30 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
-  <title id="title">watchdog: one alpha session directs three pack sessions</title>
-  <desc id="desc">You give the alpha a goal. The alpha starts three pack sessions, each in its own git worktree and branch. Each pack gets a brief, asks the alpha its questions, signs off for review and is approved or rejected with a numbered list. A stop gate keeps a pack from stopping before it signs off. Merging waits for your yes.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="580" viewBox="0 0 960 580" role="img" aria-labelledby="title desc">
+  <title id="title">bloodhound: one alpha session directs three pack sessions</title>
+  <desc id="desc">You give the alpha a goal. The alpha registers and starts three pack sessions, each in its own git worktree and branch; a pack can run pups that search or review in parallel. The mod's heartbeat howls when a pack has been silent too long. A pack asks questions, reports checkpoints and signs off; the alpha answers with a verdict that pins the commit. A stop gate keeps a pack from stopping before it signs off. Merging waits for your yes.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #f0f6fc; }
     .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
     .m { fill: #9198a1; }
-    .a { fill: #4493f8; }
+    .a { fill: #f85149; }
     .on { fill: #0d1117; }
     .b { font-weight: 600; }
     .cap { font-size: 11px; letter-spacing: 0.08em; font-weight: 600; fill: #9198a1; }
     .panel { fill: #151b23; stroke: #3d444d; }
     .card { fill: #0d1117; stroke: #3d444d; }
-    .alpha { fill: #11233a; stroke: #4493f8; stroke-width: 1.5; }
+    .alpha { fill: #2d1517; stroke: #f85149; stroke-width: 1.5; }
     .line { stroke: #656c76; stroke-width: 1.5; fill: none; }
     .rule { stroke: #3d444d; stroke-width: 1; }
     .pill { fill: #0d1117; stroke: #656c76; }
-    .pillA { fill: #0d1117; stroke: #4493f8; }
-    .pillF { fill: #4493f8; stroke: #4493f8; }
-    .dot { fill: #4493f8; }
-    .ring { fill: none; stroke: #4493f8; stroke-width: 1.5; }
-    .num { fill: #0d1117; stroke: #4493f8; stroke-width: 1.5; }
-    .back { stroke: #4493f8; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
-    .head { fill: #4493f8; }
+    .pillA { fill: #0d1117; stroke: #f85149; }
+    .pillF { fill: #f85149; stroke: #f85149; }
+    .dot { fill: #f85149; }
+    .ring { fill: none; stroke: #f85149; stroke-width: 1.5; }
+    .pup { fill: none; stroke: #9198a1; stroke-width: 1.5; }
+    .num { fill: #0d1117; stroke: #f85149; stroke-width: 1.5; }
+    .back { stroke: #f85149; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
+    .head { fill: #f85149; }
+    .pulse { stroke: #f85149; stroke-width: 1.8; fill: none; stroke-linejoin: round; stroke-linecap: round; }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="959" height="539" rx="12"/>
+  <rect class="panel" x="0.5" y="0.5" width="959" height="579" rx="12"/>
 
   <!-- you -->
   <rect class="card" x="40.5" y="40.5" width="559" height="59" rx="8"/>
@@ -34,100 +36,106 @@
   <line class="line" x1="320" y1="100" x2="320" y2="128"/>
 
   <!-- alpha -->
-  <rect class="alpha" x="40.75" y="128.75" width="558.5" height="82.5" rx="8"/>
+  <rect class="alpha" x="40.75" y="128.75" width="558.5" height="98.5" rx="8"/>
   <text x="60" y="163" font-size="18" class="b">alpha</text>
-  <text x="580" y="163" font-size="12" class="mono m" text-anchor="end">/watchdog:alpha &lt;goal&gt;</text>
-  <text x="60" y="190" font-size="14" class="m">plans · answers · reviews</text>
-  <text x="580" y="190" font-size="12" class="m" text-anchor="end">pauses at 95% usage · hands over at 40% context</text>
+  <text x="580" y="163" font-size="12" class="mono m" text-anchor="end">/bloodhound:alpha &lt;goal&gt;</text>
+  <text x="60" y="187" font-size="14" class="m">plans · registers · answers · reviews</text>
+  <text x="580" y="187" font-size="12" class="m" text-anchor="end">pauses at 95% usage · hands over at 40% context</text>
+  <path class="pulse" d="M60 210 h16 l5 -9 l7 17 l5 -8 h14"/>
+  <text x="120" y="214" font-size="13" class="m"><tspan class="a b">howl</tspan> when a pack is silent for 30 min (heartbeat in the mod)</text>
 
-  <!-- bus to the pack -->
-  <path class="line" d="M320 212 V232 M128 252 V232 H512 V252 M320 232 V252"/>
+  <!-- bus to the packs -->
+  <path class="line" d="M320 228 V247 M128 267 V247 H512 V267 M320 247 V267"/>
 
-  <!-- pack: api (working) -->
-  <rect class="card" x="40.5" y="252.5" width="175" height="183" rx="8"/>
-  <text x="56" y="280" class="cap">PACK</text>
-  <rect class="pill" x="137.5" y="265.5" width="62" height="21" rx="10.5"/>
-  <text x="168.5" y="280" font-size="11" class="m" text-anchor="middle">working</text>
-  <text x="56" y="306" font-size="17" class="b">api</text>
-  <text x="56" y="332" font-size="12" class="m">worktree</text>
-  <text x="56" y="349" font-size="12" class="mono">wd-api</text>
-  <text x="56" y="370" font-size="12" class="m">branch</text>
-  <text x="56" y="387" font-size="12" class="mono">watchdog/&lt;run&gt;/api</text>
-  <line class="rule" x1="41" y1="402.5" x2="215" y2="402.5"/>
-  <circle class="dot" cx="60" cy="419" r="4"/>
-  <text x="72" y="423" font-size="12">stop gate holds</text>
-
-  <!-- pack: ui (in review) -->
-  <rect class="card" x="232.5" y="252.5" width="175" height="183" rx="8"/>
-  <text x="248" y="280" class="cap">PACK</text>
-  <rect class="pillA" x="317.5" y="265.5" width="74" height="21" rx="10.5"/>
-  <text x="354.5" y="280" font-size="11" class="a" text-anchor="middle">in review</text>
-  <text x="248" y="306" font-size="17" class="b">ui</text>
-  <text x="248" y="332" font-size="12" class="m">worktree</text>
-  <text x="248" y="349" font-size="12" class="mono">wd-ui</text>
-  <text x="248" y="370" font-size="12" class="m">branch</text>
-  <text x="248" y="387" font-size="12" class="mono">watchdog/&lt;run&gt;/ui</text>
-  <line class="rule" x1="233" y1="402.5" x2="407" y2="402.5"/>
-  <circle class="ring" cx="252" cy="419" r="3.5"/>
-  <text x="264" y="423" font-size="12">gate open while it waits</text>
-
-  <!-- pack: docs (approved) -->
-  <rect class="card" x="424.5" y="252.5" width="175" height="183" rx="8"/>
-  <text x="440" y="280" class="cap">PACK</text>
-  <rect class="pillF" x="509.5" y="265.5" width="74" height="21" rx="10.5"/>
-  <text x="546.5" y="280" font-size="11" class="on b" text-anchor="middle">approved</text>
-  <text x="440" y="306" font-size="17" class="b">docs</text>
-  <text x="440" y="332" font-size="12" class="m">worktree</text>
-  <text x="440" y="349" font-size="12" class="mono">wd-docs</text>
-  <text x="440" y="370" font-size="12" class="m">branch</text>
-  <text x="440" y="387" font-size="12" class="mono">watchdog/&lt;run&gt;/docs</text>
-  <line class="rule" x1="425" y1="402.5" x2="599" y2="402.5"/>
-  <path class="ring" d="M440 419 l3.5 3.5 l7 -7"/>
-  <text x="458" y="423" font-size="12">done, ready to merge</text>
+  <rect class="card" x="40.5" y="267.5" width="175" height="205" rx="8"/>
+  <text x="56" y="295" class="cap">PACK</text>
+  <rect class="pill" x="138.5" y="280.5" width="62" height="21" rx="10.5"/>
+  <text x="169.5" y="295" font-size="11" class="m" text-anchor="middle">working</text>
+  <text x="56" y="321" font-size="17" class="b">api</text>
+  <text x="56" y="347" font-size="12" class="m">worktree</text>
+  <text x="56" y="364" font-size="12" class="mono">bh-api</text>
+  <text x="56" y="385" font-size="12" class="m">branch</text>
+  <text x="56" y="402" font-size="12" class="mono">bloodhound/&lt;run&gt;/api</text>
+  <line class="rule" x1="41" y1="417.5" x2="215" y2="417.5"/>
+  <circle class="dot" cx="60" cy="434" r="4"/>
+  <text x="72" y="438" font-size="12">stop gate holds</text>
+  <circle class="pup" cx="60" cy="455" r="4"/>
+  <circle class="pup" cx="74" cy="455" r="4"/>
+  <circle class="pup" cx="88" cy="455" r="4"/>
+  <text x="106" y="459" font-size="12" class="m">3 pups</text>
+  <rect class="card" x="232.5" y="267.5" width="175" height="205" rx="8"/>
+  <text x="248" y="295" class="cap">PACK</text>
+  <rect class="pillA" x="318.5" y="280.5" width="74" height="21" rx="10.5"/>
+  <text x="355.5" y="295" font-size="11" class="a" text-anchor="middle">in review</text>
+  <text x="248" y="321" font-size="17" class="b">ui</text>
+  <text x="248" y="347" font-size="12" class="m">worktree</text>
+  <text x="248" y="364" font-size="12" class="mono">bh-ui</text>
+  <text x="248" y="385" font-size="12" class="m">branch</text>
+  <text x="248" y="402" font-size="12" class="mono">bloodhound/&lt;run&gt;/ui</text>
+  <line class="rule" x1="233" y1="417.5" x2="407" y2="417.5"/>
+  <circle class="ring" cx="252" cy="434" r="3.5"/>
+  <text x="264" y="438" font-size="12">gate open while it waits</text>
+  <circle class="pup" cx="252" cy="455" r="4"/>
+  <circle class="pup" cx="266" cy="455" r="4"/>
+  <text x="284" y="459" font-size="12" class="m">2 review pups</text>
+  <rect class="card" x="424.5" y="267.5" width="175" height="205" rx="8"/>
+  <text x="440" y="295" class="cap">PACK</text>
+  <rect class="pillF" x="510.5" y="280.5" width="74" height="21" rx="10.5"/>
+  <text x="547.5" y="295" font-size="11" class="on b" text-anchor="middle">approved</text>
+  <text x="440" y="321" font-size="17" class="b">docs</text>
+  <text x="440" y="347" font-size="12" class="m">worktree</text>
+  <text x="440" y="364" font-size="12" class="mono">bh-docs</text>
+  <text x="440" y="385" font-size="12" class="m">branch</text>
+  <text x="440" y="402" font-size="12" class="mono">bloodhound/&lt;run&gt;/docs</text>
+  <line class="rule" x1="425" y1="417.5" x2="599" y2="417.5"/>
+  <path class="ring" d="M440 434 l3.5 3.5 l7 -7"/>
+  <text x="458" y="438" font-size="12">done, ready to merge</text>
+  <text x="440" y="459" font-size="12" class="m">no pups</text>
 
   <!-- footnote -->
-  <text x="40" y="468" font-size="13" class="m">Each pack is a <tspan class="mono">claude --bg</tspan> session in its own git worktree. At most three at once.</text>
-  <text x="40" y="494" font-size="13"><tspan class="b">Stop gate.</tspan><tspan class="m"> A pack cannot stop before it signs off. The gate lets go while it waits,</tspan></text>
-  <text x="40" y="513" font-size="13" class="m">when the run is paused, the alpha is gone, you type stop, or it is stuck.</text>
+  <text x="40" y="505" font-size="13" class="m">Each pack is a <tspan class="mono">claude --bg</tspan> session in its own git worktree; its pups work in parallel.</text>
+  <text x="40" y="531" font-size="13"><tspan class="b">Stop gate.</tspan><tspan class="m"> A pack cannot stop before it signs off. The gate lets go while it waits,</tspan></text>
+  <text x="40" y="550" font-size="13" class="m">when the run is paused, the alpha is gone, you type stop, or it is stuck.</text>
 
   <!-- divider -->
-  <line class="rule" x1="620.5" y1="40" x2="620.5" y2="513"/>
+  <line class="rule" x1="620.5" y1="40" x2="620.5" y2="550"/>
 
   <!-- message loop -->
   <text x="640" y="58" class="cap">MESSAGE LOOP</text>
-  <line class="line" x1="652" y1="88" x2="652" y2="436"/>
+  <line class="line" x1="652" y1="88" x2="652" y2="488"/>
 
   <circle class="num" cx="652" cy="88" r="11"/>
   <text x="652" y="92" font-size="12" class="a b" text-anchor="middle">1</text>
   <text x="676" y="93" font-size="15" class="b">brief</text>
   <text x="676" y="113" font-size="12" class="mono m">alpha → pack</text>
-  <text x="676" y="132" font-size="13" class="m">decisions, criteria, limits</text>
-
-  <circle class="num" cx="652" cy="175" r="11"/>
-  <text x="652" y="179" font-size="12" class="a b" text-anchor="middle">2</text>
-  <text x="676" y="180" font-size="15" class="b">question, answer</text>
-  <text x="676" y="200" font-size="12" class="mono m">pack ⇄ alpha</text>
-  <text x="676" y="219" font-size="13" class="m">ask_alpha, not you</text>
-
-  <circle class="num" cx="652" cy="262" r="11"/>
-  <text x="652" y="266" font-size="12" class="a b" text-anchor="middle">3</text>
-  <text x="676" y="267" font-size="15" class="b">signed off</text>
-  <text x="676" y="287" font-size="12" class="mono m">pack → alpha</text>
-  <text x="676" y="306" font-size="13" class="m">done: summary + evidence</text>
-
-  <circle class="num" cx="652" cy="349" r="11"/>
-  <text x="652" y="353" font-size="12" class="a b" text-anchor="middle">4</text>
-  <text x="676" y="354" font-size="15" class="b">approved or rejected</text>
-  <text x="676" y="374" font-size="12" class="mono m">alpha → pack</text>
-  <text x="676" y="393" font-size="13" class="m">rejected: 1) 2) … fix, sign off</text>
-
-  <circle class="num" cx="652" cy="436" r="11"/>
-  <text x="652" y="440" font-size="12" class="a b" text-anchor="middle">5</text>
-  <text x="676" y="441" font-size="15" class="b">merge</text>
-  <text x="676" y="461" font-size="12" class="mono m">alpha → you</text>
-  <text x="676" y="480" font-size="13" class="m">only after your yes, never a push</text>
+  <text x="676" y="132" font-size="13" class="m">add_pack first, then the brief</text>
+  <circle class="num" cx="652" cy="168" r="11"/>
+  <text x="652" y="172" font-size="12" class="a b" text-anchor="middle">2</text>
+  <text x="676" y="173" font-size="15" class="b">question, answer</text>
+  <text x="676" y="193" font-size="12" class="mono m">pack ⇄ alpha</text>
+  <text x="676" y="212" font-size="13" class="m">ask_alpha, not you</text>
+  <circle class="num" cx="652" cy="248" r="11"/>
+  <text x="652" y="252" font-size="12" class="a b" text-anchor="middle">3</text>
+  <text x="676" y="253" font-size="15" class="b">checkpoint</text>
+  <text x="676" y="273" font-size="12" class="mono m">pack → alpha</text>
+  <text x="676" y="292" font-size="13" class="m">per piece; the pack keeps working</text>
+  <circle class="num" cx="652" cy="328" r="11"/>
+  <text x="652" y="332" font-size="12" class="a b" text-anchor="middle">4</text>
+  <text x="676" y="333" font-size="15" class="b">signed off</text>
+  <text x="676" y="353" font-size="12" class="mono m">pack → alpha</text>
+  <text x="676" y="372" font-size="13" class="m">done: summary, evidence, commit</text>
+  <circle class="num" cx="652" cy="408" r="11"/>
+  <text x="652" y="412" font-size="12" class="a b" text-anchor="middle">5</text>
+  <text x="676" y="413" font-size="15" class="b">verdict</text>
+  <text x="676" y="433" font-size="12" class="mono m">alpha → pack</text>
+  <text x="676" y="452" font-size="13" class="m">pins the commit, or a fix list</text>
+  <circle class="num" cx="652" cy="488" r="11"/>
+  <text x="652" y="492" font-size="12" class="a b" text-anchor="middle">6</text>
+  <text x="676" y="493" font-size="15" class="b">merge</text>
+  <text x="676" y="513" font-size="12" class="mono m">alpha → you</text>
+  <text x="676" y="532" font-size="13" class="m">only after your yes, never a push</text>
 
   <!-- rejected goes back to signed off -->
-  <path class="back" d="M840 349 H880 V262 H848"/>
-  <path class="head" d="M838 262 l10 -5 v10 z"/>
+  <path class="back" d="M790 408 H915 V328 H810"/>
+  <path class="head" d="M800 328 l10 -5 v10 z"/>
 </svg>

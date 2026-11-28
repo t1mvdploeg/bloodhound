@@ -1,18 +1,19 @@
 import { atom, read } from 'claude-code'
 import type { PluginState, Register } from 'claude-code'
-import type { AlphaFile, PackFile } from './types'
+import { LIMITS, type AlphaFile, type PackFile } from './types'
 import { summaryLine } from './rules'
-import { listPacks, readAlpha, readPack, readRun } from './runs'
+import { silent } from './heartbeat'
+import { limitsFor, listPacks, readAlpha, readPack, readRun } from './runs'
 import { getRole } from './role'
 import { LOGO_LARGE, LOGO_SMALL, type LogoLine } from './logo'
 
 type On = Parameters<Register>[0]
 type Dollar = any
-type View = Omit<NonNullable<PluginState['watchdog']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[] }
+type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number }
 
-const ALPHA_PANE = 'watchdog-alpha'
-const PACK_PANE = 'watchdog-pack'
-const viewRef = { plugin: 'watchdog', key: 'view' } as const
+const ALPHA_PANE = 'bloodhound-alpha'
+const PACK_PANE = 'bloodhound-pack'
+const viewRef = { plugin: 'bloodhound', key: 'view' } as const
 const view = atom(viewRef, null)
 
 export const STOP_LINE = 'stop: only after the done tool'
@@ -23,26 +24,39 @@ export function statusWord(p: PackFile): string {
     case 'waiting': return 'question for alpha'
     case 'review': return 'in review'
     case 'rejected': {
-      const why = (p.lastFromAlpha ?? '').replace(/^\[watchdog\] rejected:?\s*/, '').slice(0, 40)
+      const why = (p.lastFromAlpha ?? '').slice(0, 40)
       return why ? `rejected: ${why}` : 'rejected'
     }
     case 'approved': return 'approved'
     case 'stuck': return 'stuck'
     case 'paused': return 'paused'
+    case 'planned': return 'planned'
+    case 'pups': return `pups: ${p.cost?.running ?? 0}`
+    case 'handover': return 'handing over'
   }
 }
-const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '✗', approved: '✓', stuck: '!', paused: '⏸' }
+const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '✗', approved: '✓', stuck: '!', paused: '⏸', planned: '○', pups: '◎', handover: '↻' }
 const ctx = (v: number | null) => (v === null ? '' : `  ctx ${v}%`)
+// claude-sonnet-5-5 -> sonnet
+const model = (m: string) => m.replace(/^claude-/, '').replace(/(-\d+)+$/, '')
+const cost = (c: PackFile['cost']) => {
+  if (!c) return ''
+  const models = [...new Set(c.models.map(model))]
+  return `${c.usd === null ? '–' : `$${c.usd.toFixed(2)}`} · ${c.pups} pups${models.length ? ` (${models.join(', ')})` : ''}`
+}
 
 // Pure view models: what the panes print, line by line.
-export function alphaLines(v: View | null): string[] {
+export function alphaLines(v: View | null, nowMs = Date.now()): string[] {
   if (!v) return []
   if (!v.ok) return ['no run']
   const needs = v.packs.filter((p) => p.status === 'stuck').map((p) => p.name)
+  const l = { ...LIMITS, silentMin: v.silentMin ?? LIMITS.silentMin }
+  const quiet = v.packs.filter((p) => silent(p, nowMs, l)).map((p) => p.name)
   return [
     `run: ${v.run}`,
     summaryLine(v.packs, v.alpha) + (v.alpha?.paused ? ' · paused' : ''),
-    ...v.packs.map((p) => `${GLYPH[p.status]} ${p.name}  ${statusWord(p)}${ctx(p.contextPct)}`),
+    ...v.packs.map((p) => `${GLYPH[p.status]} ${p.name}  ${statusWord(p)}${ctx(p.contextPct)}${p.cost ? `  ${cost(p.cost)}` : ''}`),
+    ...(quiet.length ? [`howl: ${quiet.join(', ')}`] : []),
     `needs you: ${needs.join(', ') || 'nothing'}`,
   ]
 }
@@ -54,6 +68,9 @@ export function packLines(v: View | null): string[] {
     `brief: ${v.goal}`,
     `status: ${statusWord(p)}${p.contextPct === null ? '' : ` · ctx ${p.contextPct}%`}`,
     `checks: ${p.checks.length ? p.checks.map((c) => `${c.name} ${c.ok ? '✓' : '✗'}`).join('  ') : '–'}`,
+    `baseline: ${p.baseline ? `${p.baseline.command} → ${p.baseline.summary}` : '–'}`,
+    ...(p.pinned ? [`pinned: ${p.pinned.slice(0, 7)}`] : []),
+    ...(p.cost ? [`cost: ${cost(p.cost)}`] : []),
     `last from alpha: ${p.lastFromAlpha ? `"${p.lastFromAlpha.slice(0, 80)}"` : '–'}`,
     STOP_LINE,
   ]
@@ -68,7 +85,7 @@ export async function refresh($: Dollar): Promise<void> {
     const run = await readRun($, r.run)
     if (run) {
       const packs = r.role === 'alpha' ? await listPacks($, r.run) : [await readPack($, r.run, r.name ?? '')].filter((p) => p !== null)
-      v = { ...v, ok: true, goal: run.goal, alpha: await readAlpha($, r.run), packs }
+      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, alpha: await readAlpha($, r.run), packs }
     }
   } catch { /* stays ok: false */ }
   await $.state.set(viewRef, v)
@@ -83,7 +100,7 @@ export async function openPanes($: Dollar): Promise<void> {
     await refresh($)
     timer?.cancel()
     timer = $.clock.every(2000, () => { void refresh($).catch(() => {}) })
-    void $.ui.open(r.role === 'alpha' ? { id: ALPHA_PANE, title: 'WATCHDOG · ALPHA' } : { id: PACK_PANE, title: 'WATCHDOG · PACK' })
+    void $.ui.open(r.role === 'alpha' ? { id: ALPHA_PANE, title: 'BLOODHOUND · ALPHA' } : { id: PACK_PANE, title: 'BLOODHOUND · PACK' })
   } catch { /* the panes are optional */ }
 }
 
@@ -98,7 +115,7 @@ function paneBody($: Dollar, e: any, lines: string[]) {
   return (
     <Box flexDirection="column">
       {logo.map((runs, i) => <Text key={`l${i}`}>{runs.map(([s, c], j) => <Text key={String(j)} color={c ?? undefined}>{s}</Text>)}</Text>)}
-      <Text><Text bold>watchdog</Text><Text bold color="#5b7cff">-packs</Text></Text>
+      <Text><Text bold>bloodhound</Text></Text>
       <Text> </Text>
       {lines.map((l, i) => <Text key={String(i)}>{l}</Text>)}
     </Box>
@@ -107,7 +124,7 @@ function paneBody($: Dollar, e: any, lines: string[]) {
 
 export function registerPanes(on: On): void {
   on('ui.render', { component: 'Pane', requestId: ALPHA_PANE }, async ($, e) => {
-    return paneBody($, e, alphaLines((await read($, view)) as View | null))
+    return paneBody($, e, alphaLines((await read($, view)) as View | null, await $.clock.now()))
   })
   on('ui.render', { component: 'Pane', requestId: PACK_PANE }, async ($, e) => {
     return paneBody($, e, packLines((await read($, view)) as View | null))

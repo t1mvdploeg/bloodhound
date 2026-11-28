@@ -3,16 +3,22 @@
 One brief per pack, written in full before the pack starts. A pack rejects permissions given in later messages, so everything it may do goes in here.
 
 ## What and why
-The task in a few lines, and the reason behind it. The pack should be able to make small choices in the spirit of the goal.
+The task in a few lines, and the reason behind it. The pack should be able to make small choices in the spirit of the goal. If the pack depends on another pack, paste that pack's approved summary here.
 
 ## Decisions and permissions
 Every decision the user made and every permission the pack needs, up front: spending money, editing project instruction files, calling other AI tools, installing dependencies, touching shared config. Later messages do not count as permission. If it is not listed, the pack must ask via `ask_alpha`.
+
+## Pieces
+Split the work into pieces of at most a few hours each, in order. After each finished piece the pack commits and calls `checkpoint({ piece, commit, evidence })`, then keeps working on the next piece without waiting; the alpha gives a short verdict on the piece in the background. A brief with more than about three big tasks should have been split into packs instead.
 
 ## Acceptance criteria
 A checklist the alpha will tick off one by one. Include a quality bar: what to look at, how good is good enough. For UI: which screens, at which widths, and "would a good designer ship this". Name how each criterion is verified (command, screenshot path).
 
 ## Limits
-What the pack must not do: files or areas off limits, no push, no merge, no killing processes it did not start (close only its own browser, never all instances), no work outside its worktree.
+What the pack must not do: files or areas off limits, no push, no merge, no killing processes it did not start (close only its own browser, never all instances), no work outside its worktree. Never `sleep` to wait: run long work in the background and you are woken when it ends. Do not start a pup swarm beyond what the brief allows.
+
+## Tests
+Before the first edit, measure the test baseline and record it with `baseline({ command, summary })`; edits are refused until it exists. While working, run only the tests of the piece or fix at hand. Run the full suite once, at `done`, and not while another pack's full suite is running. Rerun a red test once before calling it red.
 
 ## How to sign off
-Measure the test baseline first. Rerun a red test once before calling it red. Then call `done({ summary, evidence })` with commits on the branch, test output compared to the baseline, and screenshot paths. Signing off is a tool call, not text. Questions go to `ask_alpha`, never to the user. Do not wait for "go on".
+Commit everything, then call `done({ summary, evidence, commit })` with the commit hash, test output compared to the baseline, and screenshot paths. Signing off is a tool call, not text. Questions go to `ask_alpha`, never to the user. Do not wait for "go on". A commit after approval needs a new sign-off. At the context limit, write the handover and call `handover({ path })`.
