@@ -4,6 +4,7 @@ import type { AlphaFile, PackFile } from './types'
 import { summaryLine } from './rules'
 import { listPacks, readAlpha, readPack, readRun } from './runs'
 import { getRole } from './role'
+import { LOGO_LARGE, LOGO_SMALL, type LogoLine } from './logo'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -86,16 +87,30 @@ export async function openPanes($: Dollar): Promise<void> {
   } catch { /* the panes are optional */ }
 }
 
+// Inline above the prompt rows are scarce, so the large logo only goes in a dock wide enough for it.
+export function logoFor(placement: 'dock' | 'inline', columns: number): LogoLine[] {
+  return placement === 'dock' && columns >= 42 ? LOGO_LARGE : LOGO_SMALL
+}
+function paneBody($: Dollar, e: any, lines: string[]) {
+  const { Box, Text } = $.ui.resolve(e)
+  if (!lines.length) return <Box flexDirection="column" />  // no role or view: nothing, not even the logo
+  const logo = logoFor(e.props.placement, e.props.bodyColumns)
+  return (
+    <Box flexDirection="column">
+      {logo.map((runs, i) => <Text key={`l${i}`}>{runs.map(([s, c], j) => <Text key={String(j)} color={c ?? undefined}>{s}</Text>)}</Text>)}
+      <Text><Text bold>watchdog</Text><Text bold color="#5b7cff">-packs</Text></Text>
+      <Text> </Text>
+      {lines.map((l, i) => <Text key={String(i)}>{l}</Text>)}
+    </Box>
+  )
+}
+
 export function registerPanes(on: On): void {
   on('ui.render', { component: 'Pane', requestId: ALPHA_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const lines = alphaLines((await read($, view)) as View | null)
-    return <Box flexDirection="column">{lines.map((l, i) => <Text key={String(i)}>{l}</Text>)}</Box>
+    return paneBody($, e, alphaLines((await read($, view)) as View | null))
   })
   on('ui.render', { component: 'Pane', requestId: PACK_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    const lines = packLines((await read($, view)) as View | null)
-    return <Box flexDirection="column">{lines.map((l, i) => <Text key={String(i)}>{l}</Text>)}</Box>
+    return paneBody($, e, packLines((await read($, view)) as View | null))
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const v = (await read($, view)) as View | null

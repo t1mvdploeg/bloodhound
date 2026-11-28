@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="watchdog-packs" width="140">
+  </picture>
+</p>
+
 # watchdog-packs
 
 A Claude Code plugin (`watchdog`). One Claude Code session (the alpha) plans the work, starts worker sessions (the pack), answers their questions and reviews their work, so nothing is called "done" until it has been checked.

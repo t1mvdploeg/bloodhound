@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 7.5 92 92" role="img" aria-label="watchdog-packs">
+  <title>watchdog-packs</title>
+  <path fill="#1f2328" fill-rule="evenodd" d="M28 84.75 L28 80 L52 36 Q53.5 33 55.5 31.5 L60 17.5 Q61 15 62.5 17 L68.5 25.5 Q71 27 73 27.5 L82 30.5 Q86 32 85.5 35.5 Q85 39 81 39.5 L73 40.5 Q67 42.5 67.5 48.5 Q72.5 55 71 64 L71 79 Q71 80.5 73 80.5 L74.5 80.5 Q77 80.5 77 83 L77 84.75 L64.5 84.75 L64 74 Q61 70.5 58 74 L57.5 80 Q57 84.75 52 84.75 Z M73.7 31 A1.7 1.7 0 1 0 70.3 31 A1.7 1.7 0 1 0 73.7 31 Z"/>
+  <path d="M4 46 L12 80 L20 58 L28 80 L52 36" fill="none" stroke="#0969da" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

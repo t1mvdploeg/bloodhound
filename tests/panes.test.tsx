@@ -1,5 +1,6 @@
 import { test, expect } from 'claude-code/testing'
-import { alphaLines, packLines, statusWord, refresh, openPanes } from '../hooks/lib/panes'
+import { alphaLines, packLines, statusWord, refresh, openPanes, logoFor } from '../hooks/lib/panes'
+import { LOGO_SMALL, LOGO_LARGE } from '../hooks/lib/logo'
 import { newPack } from '../hooks/lib/runs'
 
 const alpha = { sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: 62, week: 41, resetsAt: null }, paused: null }
@@ -91,4 +92,13 @@ test('without a role nothing is drawn in the pane or the band', async ($, on) =>
   const ui = await $.ui.mount(PANE('watchdog-alpha', 'terminal'))
   expect(await ui.find({ type: 'Text' })).toBeFalsy()
   await ui.unmount()
+})
+
+test('logo: small inline or in a narrow dock, large only in a wide dock; every line fits', () => {
+  expect(logoFor('inline', 200)).toBe(LOGO_SMALL)
+  expect(logoFor('dock', 30)).toBe(LOGO_SMALL)
+  expect(logoFor('dock', 42)).toBe(LOGO_LARGE)
+  const width = (l: [string, string | null][]) => l.map(([s]) => s).join('').length
+  expect(Math.max(...LOGO_SMALL.map(width))).toBeLessThanOrEqual(22)
+  expect(Math.max(...LOGO_LARGE.map(width))).toBeLessThanOrEqual(42)
 })
