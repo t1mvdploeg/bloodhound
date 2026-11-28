@@ -1,9 +1,15 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" alt="bloodhound" width="480">
+    <img src="docs/logo-light.svg" alt="bloodhound" width="192">
   </picture>
 </p>
+
+```
+░█▀▄░█░░░█▀█░█▀█░█▀▄░█░█░█▀█░█░█░█▀█░█▀▄
+░█▀▄░█░░░█░█░█░█░█░█░█▀█░█░█░█░█░█░█░█░█
+░▀▀░░▀▀▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀░
+```
 
 A Claude Code plugin. One session (the alpha) plans the work, starts worker sessions (packs), answers their questions and reviews their work, so nothing counts as done until it has been checked.
 
