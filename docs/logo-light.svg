@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="bloodhound">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2 91 43" width="455" height="215" role="img" aria-label="bloodhound">
   <title>bloodhound</title>
-  <mask id="gap-light" maskUnits="userSpaceOnUse" x="-1" y="-1" width="18" height="18">
-    <rect x="-1" y="-1" width="18" height="18" fill="#fff"/>
-    <path d="M3 6 L6 6 L6 12 L3 15 L0 15 L0 12 Z" fill="#000" stroke="#000" stroke-width="2"/>
-  </mask>
-  <path mask="url(#gap-light)" fill="#1f2328" fill-rule="evenodd" d="M0 1 L8 1 L10 3 L16 3 L16 7 L14 7 L14 9 L12 7 L10 9 L11 10 L13 10 L13 12 L11 14 L9 12 L4 12 L3 5 L0 5 Z M5 3 L8 3 L7 4 L5 4 Z"/>
-  <path fill="#cf222e" d="M3 6 L6 6 L6 12 L3 15 L0 15 L0 12 Z"/>
+  <g transform="translate(29.5 0) scale(2)">
+    <mask id="gap-stacked-light" maskUnits="userSpaceOnUse" x="-1" y="-1" width="18" height="18">
+      <rect x="-1" y="-1" width="18" height="18" fill="#fff"/>
+      <path d="M3 6 L6 6 L6 12 L3 15 L0 15 L0 12 Z" fill="#000" stroke="#000" stroke-width="2"/>
+    </mask>
+    <path mask="url(#gap-stacked-light)" fill="#1f2328" fill-rule="evenodd" d="M0 1 L8 1 L10 3 L16 3 L16 7 L14 7 L14 9 L12 7 L10 9 L11 10 L13 10 L13 12 L11 14 L9 12 L4 12 L3 5 L0 5 Z M5 3 L8 3 L7 4 L5 4 Z"/>
+    <path fill="#cf222e" d="M3 6 L6 6 L6 12 L3 15 L0 15 L0 12 Z"/>
+  </g>
+  <path transform="translate(-19.5 33)" fill="#1f2328" fill-rule="evenodd" d="M19.5 11 L20.5 12 L27.5 12 L27.5 5 L25.5 3 L22 3 L20 1 L19.5 1 Z M22 9.5 L22 5.5 L24.5 5.5 L25 6 L25 9.5 Z M29.5 11 L30.5 12 L32 12 L32 3 L30 1 L29.5 1 Z M34 10 L36 12 L42 12 L42 5 L40 3 L34 3 Z M37 9.5 L36.5 9 L36.5 5.5 L39 5.5 L39.5 6 L39.5 9.5 Z M43.5 10 L45.5 12 L51.5 12 L51.5 5 L49.5 3 L43.5 3 Z M46.5 9.5 L46 9 L46 5.5 L48.5 5.5 L49 6 L49 9.5 Z M53 10 L55 12 L61 12 L61 3 L59 1 L58.5 1 L58.5 3 L53 3 Z M56 9.5 L55.5 9 L55.5 5.5 L58.5 5.5 L58.5 9.5 Z M63.5 11 L64.5 12 L66 12 L66 5.5 L68.5 5.5 L69 6 L69 11 L70 12 L71.5 12 L71.5 5 L69.5 3 L66 3 L64 1 L63.5 1 Z M73 10 L75 12 L81 12 L81 5 L79 3 L73 3 Z M76 9.5 L75.5 9 L75.5 5.5 L78 5.5 L78.5 6 L78.5 9.5 Z M82.5 10 L84.5 12 L90.5 12 L90.5 5 L88.5 3 L88 3 L88 9.5 L85.5 9.5 L85 9 L85 5 L83 3 L82.5 3 Z M93 11 L94 12 L95.5 12 L95.5 5.5 L98 5.5 L98.5 6 L98.5 11 L99.5 12 L101 12 L101 5 L99 3 L93 3 Z M102.5 10 L104.5 12 L110.5 12 L110.5 3 L108.5 1 L108 1 L108 3 L102.5 3 Z M105.5 9.5 L105 9 L105 5.5 L108 5.5 L108 9.5 Z"/>
 </svg>

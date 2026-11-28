@@ -1,6 +1,6 @@
 ---
 name: alpha
-description: Use when the user types /bloodhound:alpha [goal | resume <run-id> | analyse [weeks]], or wants one session to direct other sessions and approve their work so the end product is good without the user stepping in constantly. Also use when a `[bloodhound]` message arrives in a session that is the alpha.
+description: Use when the user types /bloodhound:alpha [goal | resume <run-id>], or wants one session to direct other sessions and approve their work so the end product is good without the user stepping in constantly. Also use when a `[bloodhound]` message arrives in a session that is the alpha.
 ---
 
 # Alpha
@@ -11,13 +11,9 @@ You are the alpha: the one session that directs the "packs" (worker sessions), a
 
 Run folder: `~/.claude/bloodhound/runs/<run-id>/` with `run.json`, `alpha.json`, `log.md`, `pack/`, `verdicts/`, `handover.md`, `report.md`. Each `<file>.json` has a `<file>.json.tmp` next to it: a backup against a torn write that the mod reads when the main file is missing or broken; leave it. A pack's transcript is at `~/.claude/projects/*/<sessionId>.jsonl` (sessionId from `pack/<name>.json`). One run at a time: `~/.claude/bloodhound/current` points to it. Keep state in `run.json` and `log.md` (one line per decision and verdict) so a fresh alpha can continue.
 
-If `~/.claude/bloodhound/profile.md` exists, read it at run start and answer pack questions the way that profile says the user would.
+If `~/.claude/bloodhound/profile.md` exists (made with `/bloodhound:profile`), read it at run start and answer pack questions the way that profile says the user would.
 
 Read the code before answering about limits or behaviour (thresholds, gates, defaults), not from memory.
-
-## Analyse
-
-`/bloodhound:alpha analyse [weeks]` (default 8) does not start a run. It builds the user profile from his past typed messages and memory files; follow `references/analyse.md`.
 
 ## Start
 
@@ -81,4 +77,4 @@ Side work (README, logos, other projects) goes in a separate session, not in you
 
 Pack: at its context limit (default 40%) a pack writes its own handover and calls `handover`; you start the fresh pack as above. A research pack has no worktree, so the restart brief must again start with the marker line `bloodhound pack <domain> run <run-id>`; without it the new session does not become the pack.
 
-Alpha: on `your context is at <n>%`, write `handover.md` in the run folder (state, open questions, per-pack status, next steps). Open a new terminal tab with `claude --remote-control "/bloodhound:alpha resume <run>"` (Windows: `wt -w 0 nt -d <cwd> claude ...`; macOS: `osascript` driving Terminal). Wait until `alpha.json` shows a new session name, tell the user in one line where it continues, then stop.
+Alpha: on `your context is at <n>%`, write `handover.md` in the run folder (state, open questions, per-pack status, next steps). Open a new terminal tab with `claude --remote-control "/bloodhound:alpha resume <run>"` (Windows: first remove `NO_COLOR` and `CLAUDE*` from the environment, because a new tab inherits them and then has no colours and no transcript; then `wt -w 0 nt -d <cwd> pwsh -NoExit -Command "claude ..."`; macOS: `osascript` driving Terminal). Wait until `alpha.json` shows a new session name, tell the user in one line where it continues, then stop.
