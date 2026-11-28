@@ -1,10 +1,13 @@
 {
   "name": "bloodhound",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "One Claude Code session directs, checks and approves the work of your other sessions.",
   "author": {
     "name": "Tim van der Ploeg"
   },
+  "homepage": "https://github.com/t1mvdploeg/bloodhound",
+  "repository": "https://github.com/t1mvdploeg/bloodhound",
+  "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
   "types": "./types/index.d.ts"
 }

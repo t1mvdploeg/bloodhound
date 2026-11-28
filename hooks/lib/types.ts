@@ -1,11 +1,12 @@
-export type Role = 'alpha' | 'pack' | 'none'
+export type Role = 'alpha' | 'pack' | 'retired' | 'none' // retired: a pack that handed over or was replaced; never an alpha
 export type PackStatus = 'working' | 'waiting' | 'review' | 'rejected' | 'approved' | 'stuck' | 'paused' | 'planned' | 'pups' | 'handover'
 export interface Limits { noNewAt: number; pause5hAt: number; pauseWeekAt: number; maxPack: number; handoverAt: number; aliveMs: number; maxBlocks: number; maxTotalBlocks: number; packHandoverAt: number; silentMin: number; maxRejections: number }
 export const LIMITS: Limits = { noNewAt: 85, pause5hAt: 95, pauseWeekAt: 98, maxPack: 3, handoverAt: 40, aliveMs: 180_000, maxBlocks: 3, maxTotalBlocks: 12, packHandoverAt: 40, silentMin: 30, maxRejections: 3 }
 export interface RunFile { id: string; goal: string; createdAt: string; mandate: string; decisions: string[]; criteria: string[]; limits?: Partial<Limits> }
 export interface AlphaFile { sessionName: string; heartbeat: string; contextPct: number | null; usage: { fiveHour: number | null; week: number | null; resetsAt: string | null }; paused: null | { until: string | null; reason: string; by?: 'five' | 'week' }; notified?: { handover?: boolean; stuck?: string[]; noNew?: boolean } }
-export interface PackFile { name: string; sessionId: string | null; branch: string | null; worktree: string | null; status: PackStatus; contextPct: number | null; lastStep: string; question: string | null; checks: { name: string; ok: boolean }[]; lastFromAlpha: string | null; blocksInRow: number; totalBlocks: number; usage?: { fiveHour: number | null; week: number | null; at: string }; progressSinceBlock: boolean; userStop: boolean; updatedAt: string
+export interface PackFile { name: string; sessionId: string | null; branch: string | null; worktree: string | null; status: PackStatus; contextPct: number | null; lastStep: string; question: string | null; checks: { name: string; ok: boolean }[]; lastFromAlpha: string | null; alphaMessage?: string | null; blocksInRow: number; totalBlocks: number; usage?: { fiveHour: number | null; week: number | null; at: string }; progressSinceBlock: boolean; userStop: boolean; updatedAt: string
   kind: 'build' | 'research'; cwd: string | null; dependsOn: string[]; fields: string[]; report: string | null; lastProgressAt: string
   baseline: { command: string; summary: string; at: string } | null; pinned: string | null; rejections: number
+  signedCommit?: string | null // the commit the pack gave to `done`
   cost?: { usd: number | null; pups: number; running: number; models: string[] }; notified?: { canStart?: boolean; howlAt?: string | null; handover?: boolean } }
 export interface Verdict { pack: string; approved: boolean; notes: string; commit: string | null; piece: string | null; at: string; round: number; rejections?: number }

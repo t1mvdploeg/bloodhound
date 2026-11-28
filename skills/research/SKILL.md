@@ -7,7 +7,9 @@ description: Use when the user types /bloodhound:research <question>, or wants d
 
 Paths like `references/<name>.md` are relative to this skill's folder.
 
-You are the alpha of a research run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to research. The mod refuses `done` while a field has no source, so you review coverage and contradictions, not the paperwork.
+If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
+
+You are the alpha of a research run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to research. The mod refuses `done` while a field has no source, so you review coverage and contradictions, not the paperwork.
 
 ## Intake
 
@@ -20,7 +22,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - when it is done (how many items, how deep);
 - `worktree.bgIsolation`: research packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
-Name a topic slug (for example `open-source-issue-trackers`). Reports go to `docs/onderzoek/<topic>/` in the user's project, never in a plugin repo.
+Name a topic slug (for example `open-source-issue-trackers`). Reports go to `docs/research/<topic>/` in the user's project, never in a plugin repo.
 
 ## Weight and caps
 
@@ -29,13 +31,13 @@ Before starting, say in one line how heavy the run is (packs x pups, Sonnet 5.5,
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open.
-2. Per domain, register the pack: `add_pack({ name: <domain>, kind: 'research', cwd: <project root>, fields, report: 'docs/onderzoek/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
-3. Write the brief per `references/research-brief.md`. Its FIRST line must be exactly `bloodhound pack <domain> run <run-id>`: that line is how the session becomes the registered pack.
-4. From the project root (one command per call), start `claude --bg --name bh-<domain> --model sonnet --permission-mode auto "<brief>"`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+2. Per domain, register the pack: `add_pack({ name: <domain>, kind: 'research', cwd: <project root>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
+3. Write the brief per `references/research-brief.md` to a file in the run folder, `briefs/<domain>.md`. Its FIRST line must be exactly `bloodhound pack <domain> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
+4. From the project root (one command per call), start the pack with the file's content. Bash: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 
-The pack starts up to 4 pups (Sonnet 5.5) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files: `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
+The pack starts up to 4 pups (Sonnet 5.5) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files (plus a handover file at its context limit): `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
 
 ## Review
 
@@ -47,10 +49,14 @@ On `<name> signed off for review.` read the report and the sources file yourself
 
 Give the result only with `verdict({ pack, approved, notes })`. A rejection carries a numbered list: each point names the item, what is wrong and what to do. After a second rejection the result says to ask the user: stop and ask, with a PushNotification.
 
+Answers to a pack's questions, re-briefs and extra work go with `tell_pack({ pack, text })`, not SendMessage: the text goes into the pack's rules as "Last message from the alpha", the only place the pack trusts as yours (a new message replaces the last).
+
 ## Finish
 
-When every pack is approved, write `docs/onderzoek/<topic>/overzicht.md` yourself: the answer to the main question first, then a comparison across the domains, contradictions you settled and how, open gaps, and links to the domain reports. Then follow Finish in the alpha skill (`stop_run`, cleanup, one summary to the user). Do not commit or push unless the user asks.
+When every pack is approved, write `docs/research/<topic>/overview.md` yourself: the answer to the main question first, then a comparison across the domains, contradictions you settled and how, open gaps, and links to the domain reports. Then follow Finish in the alpha skill (`stop_run`, cleanup, one summary to the user). Do not commit or push unless the user asks.
 
 ## Handover
 
-A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it with `claude --bg --name bh-<domain> --model sonnet --permission-mode auto "<brief>"` from the project root, with the brief whose first line is again `bloodhound pack <domain> run <run-id>`, followed by: read the handover file and continue; do not redo finished items.
+The old alpha, once the new tab is open, ends its turn and answers nothing more about the run (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
+
+A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it from the project root the same way (brief written to `briefs/<domain>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <domain> run <run-id>`, followed by: read the handover file and continue; do not redo finished items.

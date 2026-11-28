@@ -17,6 +17,8 @@ export function safeId(v: string, what = 'id'): string {
   if (!SAFE.test(v)) throw new Error(`bloodhound: invalid ${what}`)
   return v
 }
+// A folder that is safe to print inside a double-quoted shell command: no quotes, `$`, backtick or control characters.
+export const SAFE_CWD = /^[A-Za-z0-9_.:\/\\ -]+$/
 export const slug = (s: string, max: number) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '')
 export async function runDir($: Dollar, id: string) { return `${await root($)}/runs/${safeId(id, 'run id')}` }
 

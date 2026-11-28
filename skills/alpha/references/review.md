@@ -12,7 +12,7 @@ Keep your own context small: let subagents run raw test output and browser work.
 Checkpoints (`checkpoint from <name>: <piece>`) get the short version: steps 1, 2 and the piece's own criteria, no pups.
 
 Verdict: always the `verdict` tool, never a typed prefix. Also write one line in `log.md`.
-- all met: `verdict({ pack, approved: true, notes, commit })` with the commit you reviewed. The commit is pinned: a later commit reopens the pack.
+- all met: `verdict({ pack, approved: true, notes, commit })` with the full hash (`git rev-parse HEAD`) of the commit you reviewed; it must equal the commit the pack signed off with, or the mod refuses. The commit is pinned: a later commit reopens the pack.
 - otherwise: `verdict({ pack, approved: false, notes })` where notes is `1) ... 2) ...`. Each item concrete and checkable (file, screen, width, test name, expected vs. actual). No vague remarks.
 - checkpoint: add `piece` to either form; the pack keeps working.
 

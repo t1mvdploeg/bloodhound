@@ -1,0 +1,43 @@
+// The commit a worktree (or plain repo) is on, read from its files: $.fs can read but not run git.
+type Dollar = { fs: { read: (p: string) => Promise<string> } }
+
+const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
+// Refs git keeps per worktree; every other ref is shared and lives in the common dir.
+const PER_WORKTREE = /^(?:HEAD$|refs\/(?:bisect|worktree|rewritten)\/)/
+const fwd =(p: string) => p.split(String.fromCharCode(92)).join('/')
+
+// A relative path (the gitdir line may be one) resolved against base, `.` and `..` folded.
+function resolve(base: string, p: string): string {
+  const out: string[] = []
+  for (const s of (/^([A-Za-z]:)?\//.test(p) ? p : `${base}/${p}`).split('/')) {
+    if (s === '..') out.pop()
+    else if (s !== '.') out.push(s)
+  }
+  return out.join('/')
+}
+
+// null when it cannot be told: the caller must treat that as "no".
+export async function worktreeHead($: Dollar, cwd: string): Promise<string | null> {
+  const read = async (p: string) => (await $.fs.read(p).catch(() => null))?.trim() ?? null
+  const c = fwd(cwd).replace(/\/+$/, '')
+  // A worktree has a `.git` file pointing at its gitdir; reading a `.git` folder fails, which means a plain repo.
+  const dot = await read(`${c}/.git`)
+  const pointer = dot === null ? null : /^gitdir:\s*(.+)$/.exec(dot)?.[1]
+  if (dot !== null && !pointer) return null
+  const gitdir = pointer ? resolve(c, fwd(pointer.trim())) : `${c}/.git`
+  const common = await read(`${gitdir}/commondir`)
+  const dir = common ? resolve(gitdir, fwd(common)) : gitdir
+  // Shared refs (branches, tags) live in the common dir only: a copy in the worktree's own gitdir is never read.
+  const follow = async (ref: string, depth: number): Promise<string | null> => {
+    if (depth > 3 || ref.includes('..')) return null
+    const loose = await read(`${PER_WORKTREE.test(ref) ? gitdir : dir}/${ref}`)
+    if (loose !== null) { // a file that exists but is not a hash or a symbolic ref is malformed: no fallback to packed-refs
+      if (HASH.test(loose)) return loose.toLowerCase()
+      const next = /^ref:\s*(\S+)$/.exec(loose)?.[1]
+      return next ? follow(next, depth + 1) : null
+    }
+    const hit = (await read(`${dir}/packed-refs`))?.split('\n').find((l) => l.trim().endsWith(` ${ref}`))?.split(' ')[0]
+    return hit && HASH.test(hit) ? hit.toLowerCase() : null
+  }
+  return follow('HEAD', 0)
+}

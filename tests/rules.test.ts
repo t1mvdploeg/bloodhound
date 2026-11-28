@@ -25,16 +25,16 @@ test('alphaAlive', async () => {
 })
 
 test('isProgress', async () => {
-  for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'Read', 'Grep', 'Glob']) expect(isProgress(t)).toBe(true)
-  for (const t of ['TodoWrite', 'Skill']) expect(isProgress(t)).toBe(false)
+  for (const t of ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'Read', 'Grep', 'Glob', 'mcp__x__y']) expect(isProgress(t)).toBe(true)
+  for (const t of ['TodoWrite', 'Skill', 'ToolSearch']) expect(isProgress(t)).toBe(false)
 })
 
 test('stopDecision', async () => {
   expect(stopDecision(pack(), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
   for (const status of ['waiting', 'review', 'approved'] as const)
     expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
-  for (const status of ['pups', 'handover'] as const)
-    expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack({ status: 'handover' }), live)).toEqual({ kind: 'release', markStuck: false })
+  expect(stopDecision(pack({ status: 'pups' }), live)).toEqual({ kind: 'block', reason: GATE_TEXT }) // running pups are checked live in onStop
   expect(stopDecision(pack({ status: 'planned' }), live)).toEqual({ kind: 'block', reason: GATE_TEXT }) // like working
   expect(stopDecision(pack(), { ...live, paused: true })).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack(), { ...live, alphaAlive: false })).toEqual({ kind: 'release', markStuck: false })

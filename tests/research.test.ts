@@ -9,6 +9,11 @@ test('sourcesPath swaps the extension', () => {
   expect(sourcesPath('docs/r/a')).toBe('docs/r/a.sources.json')
 })
 
+test('sourceGaps accepts a file that starts with a BOM', () => {
+  const doc = JSON.stringify({ items: [{ name: 'A', values: { price: cell } }] })
+  expect(sourceGaps('\uFEFF' + doc, ['price'], P)).toEqual([])
+})
+
 test('sourceGaps lists every gap', () => {
   const f = ['price', 'license']
   expect(sourceGaps(null, f, P)).toEqual([`sources file missing or not JSON: ${P}`])

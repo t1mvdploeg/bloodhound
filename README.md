@@ -12,7 +12,21 @@
 ░▀▀░░▀▀▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀░
 ```
 
+[![ci](https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg)](https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Claude Code plugin. One session (the alpha) plans the work, starts worker sessions (packs), answers their questions and reviews their work, so nothing counts as done until it has been checked.
+
+<img src="assets/pane.png" alt="The alpha pane in a live run: one pack needs a decision, the other is approved, with context, cost and usage per run" width="316">
+
+*The alpha pane during a real run.*
+
+## Requirements
+
+- Claude Code 2.1.322 or newer, with mods.
+- `git`: build packs work in git worktrees.
+- Packs are started with `claude --bg`, and the project folder must be trusted (run `claude` there once).
+- CI runs the tests on Ubuntu, Windows and macOS.
 
 ## Install
 
@@ -21,7 +35,7 @@ claude plugin marketplace add <path-or-repo>
 claude plugin install bloodhound@bloodhound
 ```
 
-`<path-or-repo>` is a local folder or `t1mvdploeg/bloodhound`. Without a role the plugin is inert: no pane, no band, no stop gate.
+`<path-or-repo>` is a local folder or `t1mvdploeg/bloodhound`. Without a role the plugin is inert: no pane, no band, no stop gate. Start Bloodhound from a fresh session after installing or updating: an old session keeps the previous version loaded.
 
 ## Quick start
 
@@ -30,7 +44,9 @@ claude plugin install bloodhound@bloodhound
 /bloodhound:research which open-source issue trackers fit a small team?
 ```
 
-The first asks a short round of questions, then plans, splits big goals into packs and reviews each one. The second runs an investigation instead of a build. Either way, you hear from the alpha only when a decision is yours.
+The first asks a short round of questions, then plans, splits big goals into packs and reviews each one. The second runs an investigation instead of a build.
+
+One of the questions is whether `worktree.bgIsolation` may be `none` for the run. With it on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes. On yes the alpha sets it in the project's `.claude/settings.local.json` and restores it at the end; on no it starts no build packs (a research run starts none at all).
 
 ## Commands
 
@@ -55,24 +71,30 @@ The first asks a short round of questions, then plans, splits big goals into pac
 - **Questions.** A pack asks the alpha, not you. The alpha decides anything reversible; merges, deletions, money and real product decisions reach you as a push notification.
 - **Stop gate.** A pack cannot simply stop. Until it has signed off, the mod sends it back to its brief.
 - **Verdicts.** The alpha approves or rejects only through a tool that pins the reviewed commit. A later commit needs a new sign-off.
-- **Heartbeat.** A timer in the mod, not a model, flags a pack that has been silent for 30 minutes.
+- **Heartbeat.** A timer in the mod, not a model, flags a pack silent for 30 minutes.
 - **Limits.** A pack hands over to a fresh session at 40% context. From 85% of the five-hour usage window no new packs start; at 95% the run pauses until the reset.
-- **Finish.** You get one summary. Merging waits for your yes, and bloodhound never pushes.
+- **Finish.** You get one summary. Merging waits for your yes; it never pushes.
 
 ## Research mode
 
-`/bloodhound:research` starts at most three packs, one per domain, each with up to four pups that search the web and your own files. Every item needs a source for every field, and a pack cannot sign off while one is missing. Reports and a `.sources.json` per domain land in `docs/onderzoek/<topic>/` of your project, with an overview written by the alpha.
+`/bloodhound:research` starts at most three packs, one per domain, each with up to four pups that search the web and your own files. A pack cannot sign off while a field has no source. Reports and a `.sources.json` per domain land in `docs/research/<topic>/` of your project, with an `overview.md` written by the alpha.
 
 ## What it does not do
 
 - No unattended nights with keep-awake or deadlines.
-- No Codex or other non-Claude sessions.
-- No daemon, web dashboard or browser in research mode.
-- It does not push, and it merges only after you agree.
+- No Codex or other non-Claude sessions, no daemon or dashboard.
 - One run at a time.
 
-## Requirements
+## Uninstall and cleanup
 
-Claude Code with mods (2.1.322 or newer). The project folder must be trusted (run `claude` there once). Alpha, MIT license. Expect rough edges.
+```
+claude plugin uninstall bloodhound@bloodhound
+```
+
+State lives in `~/.claude/bloodhound/`; delete it when you no longer need old runs. `/bloodhound-stop` ends a run and lists the worktrees, branches and sessions it made for you to remove. Nothing is deleted for you.
+
+## Status
+
+Pre-release (0.2.1). MIT license. Expect rough edges.
 
 Reference for the agents (tools, messages, run folder): [docs/reference.md](docs/reference.md)

@@ -1,11 +1,12 @@
 import type { Register } from 'claude-code'
 import type { PackFile } from './types'
 import { alphaAlive, isProgress, stopDecision, usageAction } from './rules'
-import { currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, runDir, writePack } from './runs'
+import { currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, writePack } from './runs'
 import { getRole, setRole } from './role'
 import { PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
+import { worktreeHead } from './git'
 
 type On = Parameters<Register>[0]
 // Loose on purpose (like runs.ts): the functions are tested with an in-memory `$`.
@@ -23,9 +24,13 @@ export const HANDOVER = 'mcp__bloodhound__handover'
 export async function me($: Dollar): Promise<Me | null> {
   const r = await getRole($)
   if (r.role !== 'pack' || !r.run || !r.name) return null
+  // A stopped or replaced run releases its packs: no pack rules, and no way into another run's alpha.
+  // Two clean reads must agree: a failed or torn read of `current` must not drop the role for good.
+  const ended = async () => { const t = await $.fs.read(`${await root($)}/current`).catch(() => undefined); return t !== undefined && (t.trim() || null) !== r.run }
+  if ((await ended()) && (await ended())) { await setRole($, { role: 'retired', run: null, name: null }); return null }
   // A handover gives the pack file to a fresh session: the old one is no pack any more.
   const sid = (await readPack($, r.run, r.name))?.sessionId
-  if (sid && sid !== (await $.session.id())) { await setRole($, { role: 'none', run: null, name: null }); return null }
+  if (sid && sid !== (await $.session.id())) { await setRole($, { role: 'retired', run: null, name: null }); return null }
   return { run: r.run, name: r.name }
 }
 
@@ -43,6 +48,10 @@ async function update($: Dollar, m: Me, patch: (p: PackFile) => Partial<PackFile
 // Pack or user text must never carry the mod's prefix: normalise line breaks and defuse every occurrence.
 const BREAKS = ['\r\n', '\r', ' ', ' ', '\u0085']
 export const esc = (t: string): string => BREAKS.reduce((s, b) => s.split(b).join('\n'), String(t)).replace(/\[bloodhound\]/gi, '(bloodhound)')
+
+// A commit is a full object id (SHA-1 or SHA-256): a short one could match more than one commit.
+export const isFullHash = (c: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(c)
+export const BAD_COMMIT = 'bloodhound: give the full commit hash (git rev-parse HEAD).'
 
 // A pack file is owned while another session wrote to it within the alive window (the pack tick refreshes it every 30 s).
 export async function liveOwner($: Dollar, p: PackFile | null, run: string): Promise<boolean> {
@@ -62,9 +71,12 @@ export async function compose($: Dollar, e: any, next: any) {
   if (!m) return r
   const p = await readPack($, m.run, m.name)
   const paused = p?.status === 'paused' || !!(await readAlpha($, m.run))?.paused
-  // The verdict notes reach the pack here: the wake message only says approved or rejected.
-  const verdict = p?.lastFromAlpha ? `\nLast verdict from the alpha: ${esc(p.lastFromAlpha)}\n(run ${m.run}, verdict file ${await runDir($, m.run)}/verdicts/${m.name}.json)` : ''
-  const text = (p?.kind === 'research' ? RESEARCH_RULES : PACK_RULES) + verdict + (paused ? `\n${PAUSE_LINE}` : '')
+  // Verdict notes and tell_pack text reach the pack here (a trusted channel): the wake messages carry no content.
+  const message = p?.alphaMessage ? `\nLast message from the alpha: ${esc(p.alphaMessage)}` : ''
+  const verdict = p?.lastFromAlpha ? `\nLast verdict notes from the alpha: ${esc(p.lastFromAlpha)}\n(run ${m.run}, verdict file ${await runDir($, m.run)}/verdicts/${m.name}.json)` : ''
+  // The submitted notice waits for the turn to end; this line also reaches a pack that works in one long turn.
+  const handover = p?.notified?.handover && HANDOVER_FROM.includes(p.status) ? `\nYour context is filling up. Now, before anything else, write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` : ''
+  const text = (p?.kind === 'research' ? RESEARCH_RULES : PACK_RULES) + verdict + message + (paused ? `\n${PAUSE_LINE}` : '') + handover
   return { ...r, sections: [...r.sections, { id: 'bloodhound:pack-rules', text, scope: 'session' }] }
 }
 
@@ -73,8 +85,11 @@ export async function onStop($: Dollar, e: any, next: any) {
   if (!m) return next(e)
   const p = await readPack($, m.run, m.name)
   if (!p) return next(e)
-  // Pups run in this session: a pack waiting for them is working, so no block and no block count.
-  if ((await $.agent.list().catch(() => [])).some((a: any) => ['pending', 'running', 'waiting'].includes(a.status))) return next(e)
+  // Pups wake this session later: a pack waiting for them is working, so no block and no block count.
+  const pups = (await $.agent.list().catch(() => [])).some((a: any) => ['pending', 'running', 'waiting'].includes(a.status))
+  if (pups) return next(e)
+  // Background tasks and crons release the gate too, but the block still counts: a pack that idles behind a watcher forever ends up stuck.
+  const watching = !!(e.background_tasks?.length || e.session_crons?.length)
   const alpha = await readAlpha($, m.run)
   // A run that ended (or was replaced) releases the pack, whatever the old heartbeat says.
   const ended = (await currentRun($)) !== m.run
@@ -82,24 +97,36 @@ export async function onStop($: Dollar, e: any, next: any) {
   const d = stopDecision(p, { alphaAlive: !ended && alphaAlive(alpha?.heartbeat ?? null, await $.clock.now(), l), paused: p.status === 'paused' || !!alpha?.paused }, l)
   if (d.kind === 'block') {
     await update($, m, (x) => ({ blocksInRow: x.blocksInRow + 1, totalBlocks: (x.totalBlocks ?? 0) + 1, progressSinceBlock: false }))
-    return { ...(await next(e)), block: d.reason }
+    return watching ? next(e) : { ...(await next(e)), block: d.reason }
   }
   if (d.markStuck && p.status !== 'stuck') { // once per stuck episode
     await update($, m, () => ({ status: 'stuck' }))
-    await tell($, m, `[bloodhound] ${m.name} is stuck: blocked ${l.maxBlocks} times without progress.`)
+    // The alpha tick does not announce stuck again; the reason depends on which cap hit.
+    const why = (p.totalBlocks ?? 0) >= l.maxTotalBlocks ? `the stop gate sent it back ${l.maxTotalBlocks} times in total` : `blocked ${l.maxBlocks} times without progress`
+    await tell($, m, `[bloodhound] ${m.name} is stuck and needs a decision: ${why}.`)
   }
   return next(e)
 }
+
+// shortcut: any git call that makes a commit (also in a chain or with -C/-c); `--abort` and friends reopen too. Upgrade when that bites.
+const ARG = String.raw`(?:"[^"]*"|'[^']*'|[^\s"'])+` // one shell word, quotes allowed inside: key="a b"
+const NEW_COMMIT = new RegExp(String.raw`\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+${ARG}|--[\w-]+=${ARG}|--(?:git-dir|work-tree)\s+${ARG}|--no-pager|-P))*\s+(?:commit|cherry-pick|merge|rebase|revert|pull|am|reset)(?![\w-])`)
 
 export async function onProgress($: Dollar, e: any, next: any) {
   const r = await next(e)
   const m = isProgress(e.tool) ? await me($) : null
   if (!m) return r
-  // A commit that failed or had nothing to commit signs nothing off again.
-  const committed = e.tool === 'Bash' && String(e.command ?? '').includes('git commit') && !r?.isError && !String(r?.text ?? '').includes('nothing to commit')
-  const reopen = committed && (await readPack($, m.run, m.name))?.status === 'approved'
+  // Any commit-capable command reopens a reviewed pack: neither its output nor its exit status proves no commit was made.
+  const cmd = String(e.command ?? '')
+  const committed = ['Bash', 'PowerShell'].includes(e.tool) && NEW_COMMIT.test(cmd)
+  const p = await readPack($, m.run, m.name)
+  const was = p?.status
+  // The text check misses a commit made any other way (alias, script, editor): the worktree HEAD must still be the reviewed commit.
+  const want = (was === 'approved' ? p?.pinned : p?.signedCommit)?.toLowerCase()
+  const gated = was === 'approved' || was === 'review'
+  const reopen = gated && (committed || (p?.kind === 'build' && !!p.cwd && !!want && (await worktreeHead($, p.cwd)) !== want))
   await update($, m, () => ({ progressSinceBlock: true, blocksInRow: 0, lastStep: e.tool, lastProgressAt: new Date().toISOString(), ...(reopen ? { status: 'working' as const } : {}) }))
-  if (reopen) await tell($, m, `[bloodhound] ${m.name} committed after approval: a new sign-off is needed`)
+  if (reopen) await tell($, m, `[bloodhound] ${m.name} committed after ${was === 'approved' ? 'approval' : 'sign-off'}: a new sign-off is needed`)
   return r
 }
 
@@ -130,17 +157,26 @@ export async function onDone($: Dollar, e: any) {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const p = await readPack($, m.run, m.name)
-  if (p?.status === 'review') return { result: 'Already waiting for review.' }
   const gaps = p?.kind === 'research' ? await researchGaps($, p) : []
   if (gaps.length) {
     const lines = [...gaps.slice(0, 20), ...(gaps.length > 20 ? [`and ${gaps.length - 20} more`] : [])]
     return { deny: `bloodhound: not done, gaps:\n${lines.map((g) => `- ${g}`).join('\n')}` }
   }
-  await update($, m, () => ({ status: 'review', blocksInRow: 0, question: null }))
+  // The alpha may have missed the first sign-off (or asked for extra work): wake it again, with fixed text (no new claims).
+  if (p?.status === 'review') {
+    await tell($, m, `[bloodhound] ${m.name} is still waiting for your review (commit ${p.signedCommit ? esc(p.signedCommit) : 'none'}).`)
+    return { result: 'Already waiting for review; the alpha was reminded.' }
+  }
+  if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
+  await update($, m, () => ({ status: 'review', blocksInRow: 0, question: null, signedCommit: e.commit ? String(e.commit) : null }))
+  await tellSignOff($, m, p, e)
+  return { result: 'Signed off. Stop here; the alpha will review.' }
+}
+
+async function tellSignOff($: Dollar, m: Me, p: PackFile | null, e: any): Promise<void> {
   const commit = e.commit ? `\nCommit: ${esc(e.commit)}` : ''
   const base = p?.baseline ? `\nBaseline: ${esc(p.baseline.command)} → ${esc(p.baseline.summary)}` : ''
   await tell($, m, `[bloodhound] ${m.name} signed off for review.\nSummary: ${esc(e.summary)}\nEvidence: ${esc(e.evidence)}${commit}${base}`)
-  return { result: 'Signed off. Stop here; the alpha will review.' }
 }
 
 // A build pack names the commit it signs off, so the verdict can pin it. (The user's bloodhound-done command calls onDone directly.)
@@ -158,6 +194,7 @@ export async function onCheckpoint($: Dollar, e: any): Res {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   if (await lacksCommit($, e)) return NEEDS_COMMIT
+  if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
   await tell($, m, `[bloodhound] checkpoint from ${m.name}: ${esc(e.piece)}\nCommit: ${esc(e.commit ?? '-')}\nEvidence: ${esc(e.evidence)}`)
   return { result: 'Checkpoint sent. Keep working; the alpha answers with a short verdict.' }
 }
@@ -175,7 +212,9 @@ export async function onHandover($: Dollar, e: any): Res {
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const p = await readPack($, m.run, m.name)
   if (!HANDOVER_FROM.includes(p?.status as string)) return { deny: 'bloodhound: handover only while working.' }
-  await update($, m, () => ({ status: 'handover' }))
+  // The old session lets go at once: no pack tools, no verdicts to it, and the fresh session can claim the pack.
+  await update($, m, () => ({ status: 'handover', sessionId: null }))
+  await setRole($, { role: 'retired', run: null, name: null })
   await tell($, m, `[bloodhound] ${m.name} handed over: start a fresh pack in ${esc(p?.cwd ?? '-')} with ${esc(e.path)}`)
   return { result: 'Handed over. Stop here; a fresh session continues from your handover file.' }
 }
@@ -228,7 +267,8 @@ export async function onSubmit($: Dollar, e: any, next: any) {
     const v = await readVerdict($, m.run, m.name)
     await update($, m, (p) => {
       const fresh = !!v && Date.parse(v.at) > Date.parse(p.lastProgressAt)
-      const set: Partial<PackFile> = fresh ? { lastFromAlpha: v.notes, ...(v.piece ? {} : { status: v.approved ? 'approved' : 'rejected' }) }
+      // rejections and the pinned commit are repaired from the verdict file too, in case a stale pack write lost them.
+      const set: Partial<PackFile> = fresh ? { lastFromAlpha: v.notes, ...(v.piece ? {} : { status: v.approved ? 'approved' : 'rejected', rejections: Math.max(p.rejections, v.rejections ?? 0), ...(v.approved ? { pinned: v.commit ?? p.pinned } : {}) }) }
         : ['waiting', 'paused', 'stuck'].includes(p.status) ? { status: 'working' } : {}
       // Any word from the alpha restarts the block counts.
       return { ...set, blocksInRow: 0, totalBlocks: 0, progressSinceBlock: false, lastProgressAt: new Date().toISOString() }
@@ -240,7 +280,8 @@ export async function onSubmit($: Dollar, e: any, next: any) {
     briefPending = false
     if (!brief) {
       await tell($, m, `[bloodhound] the user told ${m.name}:\n${esc(text)}`)
-      if (stop) await update($, m, () => ({ userStop: true }))
+      // `stop` releases the gate until the user types anything else.
+      if (stop || (await readPack($, m.run, m.name))?.userStop) await update($, m, () => ({ userStop: stop }))
     }
   }
   return next(e)
@@ -257,6 +298,7 @@ export async function tick($: Dollar): Promise<void> {
   const dead = !alphaAlive(alpha?.heartbeat ?? null, await $.clock.now(), l)
   const five = rate('five_hour'), week = rate('seven_day')
   const pause = dead && usageAction(five, week, l) === 'pause'
+  const now: number = await $.clock.now()
   const agents: any[] = await $.agent.list().catch(() => [])
   const running = agents.filter((a) => a.status === 'pending' || a.status === 'running').length
   const pct: number | null = u.context?.percent ?? null
@@ -264,7 +306,8 @@ export async function tick($: Dollar): Promise<void> {
   // The usage reading goes to the alpha too: its own numbers go stale while it idles.
   await update($, m, (p) => ({
     contextPct: pct,
-    usage: { fiveHour: five, week, at: new Date().toISOString() },
+    // `at` moves only when the numbers do: the reading is the last response's and may be hours old.
+    usage: p.usage && p.usage.fiveHour === five && p.usage.week === week ? p.usage : { fiveHour: five, week, at: new Date(now).toISOString() },
     // AgentInfo has no model field: onSpawn records the models and the spawn count, the tick keeps them.
     cost: { usd: u.cost?.usd ?? null, pups: p.cost?.pups ?? 0, running, models: p.cost?.models ?? [] },
     ...(handover ? { notified: { ...p.notified, handover: true } } : {}),
@@ -272,7 +315,7 @@ export async function tick($: Dollar): Promise<void> {
       : running > 0 && ['working', 'stuck'].includes(p.status) ? { status: 'pups' as const }
       : running === 0 && p.status === 'pups' ? { status: 'working' as const } : {}),
   }))
-  if (handover) await $.prompt.submit({ text: `[bloodhound] Your context is filling up. Write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` }).catch(() => {})
+  if (handover) await $.prompt.submit({ text: `[bloodhound] Your context is filling up. Now, before anything else, write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` }).catch(() => {})
 }
 
 // `claude --bg` does not pass the caller's environment to the session, so a build pack the alpha started is
@@ -281,6 +324,7 @@ export async function tick($: Dollar): Promise<void> {
 const WORKTREE = /[\\/]\.claude[\\/]worktrees[\\/]bh-([A-Za-z0-9_-]{1,40})[\\/]?$/
 export async function adoptWorktree($: Dollar): Promise<void> {
   firstPrompt = true
+  briefPending = false
   if ((await getRole($)).role !== 'none') return
   const name = WORKTREE.exec(String(await $.session.cwd()))?.[1]
   const run = name ? await currentRun($) : null
@@ -288,7 +332,7 @@ export async function adoptWorktree($: Dollar): Promise<void> {
   const p = await readPack($, run, name)
   if (p?.kind !== 'build' || (await liveOwner($, p, run))) return
   await claim($, run, p)
-  briefPending = !p.sessionId || p.status === 'handover'
+  briefPending = true // a re-brief in a fresh session has no handover either: the first prompt is the brief, whoever typed it
 }
 
 // A research pack has no worktree: its brief starts with `bloodhound pack <name> run <run-id>`.
@@ -316,7 +360,7 @@ export async function packActivate($: Dollar): Promise<void> {
   await $.tool.register({ name: 'handover', description: 'After you wrote the handover file the alpha asked for: pass its path. A fresh session takes over.', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }, isDeferred: false })
   const sessionId: string = await $.session.id()
   // A pack the alpha started has no pack file yet; without one there is no gate and no status.
-  if (await readPack($, m.run, m.name)) await update($, m, (p) => ({ sessionId, ...(['planned', 'handover'].includes(p.status) ? { status: 'working' as const, notified: { ...p.notified, handover: false } } : {}) }))
+  if (await readPack($, m.run, m.name)) await update($, m, (p) => ({ sessionId, ...(['planned', 'handover'].includes(p.status) ? { status: 'working' as const, notified: { ...p.notified, handover: false }, lastProgressAt: new Date().toISOString() } : {}) }))
   else await writePack($, m.run, { ...newPack(m.name), sessionId })
   packTimer?.cancel()
   packTimer = $.clock.every(30_000, () => { void tick($).catch(() => {}) })

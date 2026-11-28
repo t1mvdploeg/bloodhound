@@ -7,12 +7,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm install -g @anthropic-ai/claude-code@2.1.322
       - run: node scripts/leak-check.mjs
       - run: node --test tests/leak-check.test.mjs tests/user-messages.test.mjs
+      - run: claude plugin validate .
+      - run: claude plugin test .

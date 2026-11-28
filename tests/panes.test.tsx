@@ -211,6 +211,17 @@ test('the band shows the summary line for the alpha only', async ($, on) => {
   expect((await ui.find({ type: 'Text' }))?.text).toBe('4 packs · 0 need you · 5h 62% · week 41%')
   await ui.unmount()
 })
+test('another mod drawing the band shows below the summary line', async ($, on) => {
+  on('state.get', () => ({ value: { value: v() } as any }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>other band</Text>
+  })
+  const ui = await $.ui.mount({ plugin: 'bloodhound', component: 'AbovePrompt', requestId: 'band', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false } } as any)
+  expect(await ui.find({ type: 'Text', text: /4 packs/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /other band/ })).toBeDefined()
+  await ui.unmount()
+})
 test('without a role nothing is drawn in the pane or the band', async ($, on) => {
   on('state.get', () => ({ value: { value: null } as any }))
   on('clock.now', () => ({ value: Date.now() }))

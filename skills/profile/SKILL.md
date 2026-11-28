@@ -25,8 +25,8 @@ Goal: write `~/.claude/bloodhound/profile.md`, a short profile of how the user d
    - What the user keeps asking for or correcting
    - Preferences when choosing between options (with an example)
    - What the user never wants
-   - Quality bar: what he found ugly, half-done or unacceptable
-   - How he wants to be notified (length, tone, language, timing)
+   - Quality bar: what the user found ugly, half-done or unacceptable
+   - How the user wants to be notified (length, tone, language, timing)
 6. Scrub: remove anything that looks like a secret, a key, or another person's data.
 7. Show the user the profile in short form and ask whether anything should come out. Apply removals. Only then is the profile final; delete the temp file.
 

@@ -1,17 +1,18 @@
 import { test, expect } from 'claude-code/testing'
 import { join, done, status, stop, slug } from '../hooks/lib/commands'
 import { newPack } from '../hooks/lib/runs'
+import { onStart, onResume } from '../hooks/lib/alpha'
 
 // In-memory `$` like pack.test.ts; the join/stop paths also need command-side nouns.
 const ROOT = '/h/.claude/bloodhound'
 const DIR = `${ROOT}/runs/r1`
 const NOW = Date.parse('2026-11-27T12:00:00Z')
-const setup = (o: { run?: boolean; role?: any; cwd?: string; packs?: Record<string, any>; limits?: any } = {}) => {
+const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string; packs?: Record<string, any>; limits?: any } = {}) => {
   const files: Record<string, string> = {}
   if (o.run !== false) {
     files[`${ROOT}/current`] = 'r1'
     files[`${DIR}/run.json`] = JSON.stringify({ id: 'r1', goal: 'g', limits: o.limits })
-    files[`${DIR}/alpha.json`] = JSON.stringify({ sessionName: 'alpha-1', heartbeat: new Date(NOW).toISOString(), contextPct: null, usage: { fiveHour: 62, week: null, resetsAt: null }, paused: null })
+    files[`${DIR}/alpha.json`] = JSON.stringify({ sessionName: o.alphaName ?? 'alpha-1', heartbeat: new Date(NOW).toISOString(), contextPct: null, usage: { fiveHour: 62, week: null, resetsAt: null }, paused: null })
   }
   for (const [n, p] of Object.entries(o.packs ?? {})) files[`${DIR}/pack/${n}.json`] = JSON.stringify({ ...newPack(n), ...p })
   const sent: any[] = []
@@ -48,6 +49,15 @@ test('join: folder name becomes a slug; role, pack file, tools and message', asy
   expect(s.sent[0]?.to).toEqual({ sessionId: 'alpha-1' })
 })
 
+test('join: the session folder becomes the pack cwd unless the pack file has one', async () => {
+  const s = setup({ cwd: '/w/proj' })
+  await join(s.$, 'fresh')
+  expect(JSON.parse(s.files[`${DIR}/pack/fresh.json`] as string).cwd).toBe('/w/proj')
+  const reg = setup({ cwd: '/w/other', packs: { dish: { cwd: '/w/reg' } } })
+  await join(reg.$, 'dish')
+  expect(JSON.parse(reg.files[`${DIR}/pack/dish.json`] as string).cwd).toBe('/w/reg')
+})
+
 test('join: bad argument is sluggified, an empty slug is rejected, traversal never reaches a path', async () => {
   expect(slug('../x')).toBe('x')
   expect(slug('!!!')).toBe('')
@@ -75,7 +85,7 @@ test('done: a pack signs off; a plain session is told no', async () => {
 test('stop: only the alpha; packs are told by sessionId, run cleared, role none', async () => {
   const pack = setup({ role: { role: 'pack', run: 'r1', name: 'a' } })
   expect((await stop(pack.$)).text).toBe('Only the alpha can stop the run.')
-  const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa' }, b: {} } })
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa' }, b: {} } })
   await stop(s.$)
   expect(s.files[`${ROOT}/current`]).toBe('')
   expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] the run has ended. You are released.' }])
@@ -84,10 +94,36 @@ test('stop: only the alpha; packs are told by sessionId, run cleared, role none'
 })
 
 test('stop lists cleanup', async () => {
-  const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null } } })
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null } } })
   const lines = (await stop(s.$)).text.split('\n')
-  expect(lines[0]).toBe('Run r1 ended. 3 pack released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove /w/a', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'check git worktree list for worktrees claude --bg made', 'restore worktree.bgIsolation if you changed it'])
+  expect(lines[0]).toBe('Run r1 ended. 3 packs released.')
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'check git worktree list for worktrees claude --bg made', 'restore worktree.bgIsolation if you changed it'])
+})
+
+test('stop: no cleanup line for a cwd a shell would expand', async () => {
+  const bad = ['/w/"x', "/w/'x", '/w/$HOME', '/w/`x`', '/w/x\ny', '/w/x;y']
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: Object.fromEntries([...bad.map((cwd, i) => [`p${i}`, { cwd }]), ['ok', { cwd: 'C:\\w x\\a' }]]) })
+  const text = (await stop(s.$)).text
+  expect(text.split('\n').filter((l) => l.startsWith('git worktree remove'))).toEqual(['git worktree remove "C:\\w x\\a"'])
+})
+
+test('stop: the old alpha of an earlier run does not stop the current run; a new run survives the stop', async () => {
+  const s = setup({ role: { role: 'alpha', run: 'r0', name: null }, packs: { a: { sessionId: 'sa' } } })
+  s.files[`${ROOT}/runs/r0/alpha.json`] = JSON.stringify({ sessionName: 'sid-me', heartbeat: new Date(NOW).toISOString(), usage: {}, paused: null })
+  expect((await stop(s.$)).text).toBe('Only the alpha can stop the run.')
+  expect(s.files[`${ROOT}/current`]).toBe('r1')
+  // the run is replaced while stop works: only the run that was stopped is cleared
+  const t = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null } })
+  const write = t.$.fs.write
+  t.$.fs.write = async (p: string, x: string) => { await write(p, x); if (p.endsWith('/r1/alpha.json')) t.files[`${ROOT}/current`] = 'r2' }
+  await stop(t.$)
+  expect(t.files[`${ROOT}/current`]).toBe('r2')
+})
+
+test('stop: an old alpha (alpha.json names another, live session) cannot stop the run', async () => {
+  const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa' } } })
+  expect((await stop(s.$)).text).toBe('Only the alpha can stop the run.')
+  expect(s.files[`${ROOT}/current`]).toBe('r1')
 })
 
 test('I10: any session can stop a run whose alpha is gone; not while the alpha lives', async () => {
@@ -95,6 +131,16 @@ test('I10: any session can stop a run whose alpha is gone; not while the alpha l
   s.files[DIR + '/alpha.json'] = JSON.stringify({ sessionName: 'alpha-1', heartbeat: new Date(NOW - 600_000).toISOString(), usage: {}, paused: null })
   expect((await stop(s.$)).text).toContain('Run r1 ended')
   expect(s.files[ROOT + '/current']).toBe('')
+})
+
+test('stop from a pack session leaves it retired, so it can never become an alpha', async () => {
+  const s = setup({ role: { role: 'pack', run: 'r1', name: 'a' }, packs: { a: { sessionId: 'sa' } } })
+  s.files[DIR + '/alpha.json'] = JSON.stringify({ sessionName: 'alpha-1', heartbeat: new Date(NOW - 600_000).toISOString(), usage: {}, paused: null })
+  await stop(s.$)
+  expect(s.role()).toEqual({ role: 'retired', run: null, name: null })
+  const denied = 'bloodhound: a pack session cannot become the alpha.'
+  expect((await onStart(s.$, { goal: 'g' })).deny).toBe(denied)
+  expect((await onResume(s.$, { id: 'r1' })).deny).toBe(denied)
 })
 
 test('join merges into a registered pack file instead of overwriting it', async () => {

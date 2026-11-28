@@ -7,7 +7,7 @@ const text = (v: unknown): boolean => typeof v === 'string' && v.trim() !== ''
 // What still blocks `done`: one readable line per gap, never a throw.
 export function sourceGaps(raw: string | null, fields: string[], path: string): string[] {
   let doc: any
-  try { doc = JSON.parse(raw ?? '') } catch { return [`sources file missing or not JSON: ${path}`] }
+  try { doc = JSON.parse((raw ?? '').replace(/^\uFEFF/, '')) } catch { return [`sources file missing or not JSON: ${path}`] }
   const items: any[] = Array.isArray(doc?.items) ? doc.items : []
   if (!items.length) return ['no items']
   return items.flatMap((it, n) => {

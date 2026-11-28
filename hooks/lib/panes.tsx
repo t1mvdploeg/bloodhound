@@ -281,7 +281,7 @@ let timer: { cancel: () => void } | null = null
 export async function openPanes($: Dollar): Promise<void> {
   try {
     const r = await getRole($)
-    if (r.role === 'none') return
+    if (r.role !== 'alpha' && r.role !== 'pack') return
     await refresh($)
     timer?.cancel()
     timer = $.clock.every(2000, () => { void refresh($).catch(() => {}) })
@@ -314,7 +314,11 @@ export function registerPanes(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const v = (await read($, view)) as View | null
     if (!v || v.role !== 'alpha' || e.props.hasSurvey) return next(e)
+    // The band is one slot for all mods: draw the other mod's band below ours instead of replacing it.
+    // next(e) rejects only when nothing answers beneath (the test harness): the line still draws.
+    const below = await next(e).catch(() => undefined)
     const { Box, Text } = $.ui.resolve(e)
-    return <Box><Text dimColor>{v.ok ? summaryLine(v.packs, v.alpha) : 'no run'}</Text></Box>
+    const mine = <Text dimColor>{v.ok ? summaryLine(v.packs, v.alpha) : 'no run'}</Text>
+    return <Box flexDirection="column">{mine}{below}</Box>
   })
 }
