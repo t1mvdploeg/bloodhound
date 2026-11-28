@@ -1,78 +1,153 @@
 import { test, expect } from 'claude-code/testing'
-import { alphaLines, packLines, statusWord, refresh, openPanes, logoFor } from '../hooks/lib/panes'
-import { LOGO_SMALL, LOGO_LARGE } from '../hooks/lib/logo'
+import { alphaLines, packLines, statusWord, paneWord, plain, refresh, openPanes } from '../hooks/lib/panes'
+import { LOGO, NAME } from '../hooks/lib/logo'
 import { newPack } from '../hooks/lib/runs'
 
 const alpha = { sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: 62, week: 41, resetsAt: null }, paused: null }
 const pk = (name: string, o: any = {}) => ({ ...newPack(name), ...o })
 const v = (o: any = {}) => ({ role: 'alpha' as const, ok: true, run: 'r1', goal: 'export endpoint', name: null, alpha, packs: [pk('api-fix', { contextPct: 38 }), pk('ui', { status: 'waiting' }), pk('mig', { status: 'rejected', lastFromAlpha: '2 tests red' }), pk('docs', { status: 'approved' })], ...o })
+const t0 = Date.parse('2026-11-28T10:00:00Z')
+const at = (min: number) => new Date(t0 - min * 60_000).toISOString()
+const find = (l: string[], re: RegExp) => l.find((x) => re.test(x))
+const cost = (usd: number | null, pups = 0, models: string[] = []) => ({ usd, pups, running: 0, models })
 
-test('alpha lines: one line per pack with name and status word', () => {
-  const l = alphaLines(v())
-  expect(l[0]).toBe('run: r1')
-  expect(l).toContain('● api-fix  working  ctx 38%')
-  expect(l).toContain('◐ ui  question for alpha')
-  expect(l).toContain('✗ mig  rejected: 2 tests red')
-  expect(l).toContain('✓ docs  approved')
-  expect(l.at(-1)).toBe('needs you: nothing')
+test('alpha pane: needs-you section only when something needs the user', () => {
+  const quiet = plain(alphaLines(v({ startedAt: at(41) }), t0))
+  expect(quiet.some((x) => x.includes('NEEDS YOU'))).toBe(false)
+  expect(find(quiet, /^ {2}PACKS /)).toMatch(/ctx {3}cost$/)
+  expect(quiet.some((x) => x.startsWith('  RUN '))).toBe(true)
+  const stuck = plain(alphaLines(v({ packs: [pk('s', { status: 'stuck', rejections: 3 })] }), t0))
+  const i = stuck.findIndex((x) => x.includes('NEEDS YOU'))
+  expect(stuck[i]).toMatch(/^ {2}NEEDS YOU ─+ 1$/)
+  expect(stuck[i + 1]).toMatch(/^ ▌s rejected 3 times +stuck$/)
+  const many = plain(alphaLines(v({ packs: [pk('s', { status: 'stuck' }), pk('h', { lastProgressAt: at(34) }), pk('q', { status: 'waiting', question: 'which db?' }), pk('w', { status: 'waiting' })] }), t0))
+  expect(find(many, /NEEDS YOU/)).toMatch(/ 3$/)
+  expect(find(many, /^ ▌h /)).toBe(' ▌h silent 34 min                 howl')
+  expect(find(many, /^ ▌q /)).toMatch(/which db\? +question$/)
+  expect(many.some((x) => x.startsWith(' ▌w'))).toBe(false) // waiting without a question is the alpha's to answer
 })
 
-test('status words and needs-you line', () => {
+test('alpha pane: the needs-you label and its bar are red', () => {
+  const l = alphaLines(v({ packs: [pk('s', { status: 'stuck' })] }), t0)
+  const i = plain(l).findIndex((x) => x.includes('NEEDS YOU'))
+  expect(l[i]!.find((r) => r[0].includes('NEEDS YOU'))).toEqual(['NEEDS YOU', '#f85149', true])
+  expect(l[i + 1]!.find((r) => r[0].includes('▌'))![1]).toBe('#f85149')
+})
+
+test('alpha pane: a pack row has glyph, name, status word, ctx and cost; the detail line sits under it', () => {
+  const l = plain(alphaLines(v({ verdicts: { talen: { round: 1 } }, packs: [
+    pk('steden', { contextPct: 8, lastProgressAt: at(34), cost: cost(0.81, 2, ['claude-sonnet-5-5', 'claude-sonnet-5-5']) }),
+    pk('talen', { status: 'review', contextPct: 22, updatedAt: at(3), cost: cost(1.4, 3) }),
+    pk('api', { status: 'rejected', contextPct: 31, lastFromAlpha: '1) tests missing for empty input\n2) more', cost: cost(2.1) }),
+  ] }), t0))
+  const i = l.findIndex((x) => x.startsWith('  ● steden'))
+  expect(l[i]).toBe('  ● steden  working          8%  $0.81')
+  expect(l[i + 1]).toBe('    silent 34m · 2 pups · sonnet')
+  expect(l[i + 2]).toBe('')
+  expect(l[i + 3]).toBe('  ◐ talen   in review       22%  $1.40')
+  expect(l[i + 4]).toBe('    round 2 · sent 3 min ago')
+  expect(l[i + 6]).toBe('  × api     rejected        31%  $2.10')
+  expect(l[i + 7]).toBe('    1) tests missing for empty input')
+  // one right edge for the ctx column and one for the cost column
+  const rows = l.filter((x) => /\$\d/.test(x) && x.includes('%'))
+  expect(rows).toHaveLength(3)
+  expect(new Set(rows.map((x) => x.length))).toEqual(new Set([38]))
+  expect(new Set(rows.map((x) => x.indexOf('%')))).toEqual(new Set([30]))
+})
+
+test('alpha pane: 1 pup, 2 pups', () => {
+  const d = (n: number) => find(plain(alphaLines(v({ packs: [pk('a', { cost: cost(1, n, ['claude-haiku-4-5-20251001']) })] }), t0)), /pups?/)
+  expect(d(1)).toBe('    1 pup · haiku')
+  expect(d(2)).toBe('    2 pups · haiku')
+})
+
+test('status words, with the rejection reason kept for /bloodhound-status', () => {
   expect(['review', 'stuck', 'paused'].map((s) => statusWord(pk('x', { status: s })))).toEqual(['in review', 'stuck', 'paused'])
-  expect(alphaLines(v({ packs: [pk('s', { status: 'stuck' })] })).at(-1)).toBe('needs you: s')
-})
-
-test('status words for new statuses', () => {
+  expect(statusWord(pk('x', { status: 'rejected', lastFromAlpha: '2 tests red' }))).toBe('rejected: 2 tests red')
   expect(statusWord(pk('x', { status: 'planned' }))).toBe('planned')
   expect(statusWord(pk('x', { status: 'pups', cost: { usd: null, pups: 4, running: 3, models: [] } }))).toBe('pups: 3')
-  expect(statusWord(pk('x', { status: 'pups' }))).toBe('pups: 0')
   expect(statusWord(pk('x', { status: 'handover' }))).toBe('handing over')
-  expect(alphaLines(v({ packs: [pk('p', { status: 'planned' }), pk('q', { status: 'pups' }), pk('h', { status: 'handover' })] }))).toEqual(expect.arrayContaining(['○ p  planned', '◎ q  pups: 0', '↻ h  handing over']))
+  expect(paneWord(pk('x', { status: 'review' }), true)).toBe('review')
+  expect(paneWord(pk('x', { status: 'review' }), false)).toBe('in review')
 })
 
-test('alpha pane shows cost and howl', () => {
-  const t0 = Date.parse('2026-11-28T10:00:00Z')
-  const at = (min: number) => new Date(t0 - min * 60_000).toISOString()
-  const packs = [
-    pk('a', { contextPct: 38, lastProgressAt: at(31), cost: { usd: 1.2, pups: 4, running: 0, models: [] } }),
-    pk('b', { lastProgressAt: at(29), cost: { usd: null, pups: 0, running: 0, models: [] } }),
-    pk('c', { status: 'approved', lastProgressAt: at(300) }),
-    pk('d', { status: 'planned', lastProgressAt: at(300) }),
-  ]
-  const l = alphaLines(v({ packs }), t0)
-  expect(l).toContain('● a  working  ctx 38%  $1.20 · 4 pups')
-  expect(l).toContain('● b  working  – · 0 pups')
-  expect(l).toContain('howl: a')
-  expect(alphaLines(v({ packs, silentMin: 20 }), t0)).toContain('howl: a, b')
-  const rv = alphaLines(v({ packs: [pk('r', { status: 'review', lastProgressAt: at(300) })] }), t0)
-  expect(rv.some((x) => x.startsWith('howl'))).toBe(false) // a pack in review may be quiet, like in the heartbeat
-  expect(alphaLines(v({ packs }), t0 - 40 * 60_000).some((x) => x.startsWith('howl'))).toBe(false)
+test('alpha pane: run section fits the run name, sums the cost and hides usage without a reading', () => {
+  const run = 'a-very-long-run-name-that-would-wrap-mid-word-in-a-dock'
+  const l = plain(alphaLines(v({ run, startedAt: at(41), packs: [pk('a', { cost: cost(1.2) }), pk('b', { cost: cost(3.11) })] }), t0))
+  const r = l.find((x) => x.startsWith('  run '))!
+  expect(r.length).toBeLessThanOrEqual(38)
+  expect(r).toBe('  run      a-very-long-run-name-that…')
+  expect(r.endsWith('…')).toBe(true)
+  expect(run.startsWith(r.slice(11, -1))).toBe(true)
+  expect(l).toContain('  elapsed  41 min')
+  expect(l).toContain('  cost     $4.31 total')
+  expect(l).toContain('  usage    5h 62% · week 41%')
+  expect(l).toContain('  context  alpha –')
+  const none = { ...alpha, usage: { fiveHour: null, week: null, resetsAt: null }, contextPct: 14 }
+  const n = plain(alphaLines(v({ alpha: none, startedAt: at(125) }), t0))
+  expect(n.some((x) => x.includes('usage'))).toBe(false)
+  expect(n).toContain('  context  alpha 14%')
+  expect(n).toContain('  elapsed  2h 05m')
 })
 
-test('alpha pane shows the pup models in short form', () => {
-  const c = (models: string[]) => alphaLines(v({ packs: [pk('a', { cost: { usd: 1.2, pups: 4, running: 0, models } })] })).find((x) => x.includes('pups'))
-  expect(c(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-sonnet-5-5'])).toBe('● a  working  $1.20 · 4 pups (sonnet, haiku)')
-  expect(c([])).toBe('● a  working  $1.20 · 4 pups')
+test('header: the head, then the name with BLOOD red and the rest bright', () => {
+  const l = alphaLines(v(), t0)
+  const rows = plain(l)
+  expect(rows[0]!.trim()).toBe('████████▄')
+  expect(l[0]!.at(-1)).toEqual(['████████▄', '#d1d9e0'])
+  const n = LOGO.length + 1
+  expect(rows.slice(n, n + 3).map((x) => x.trim())).toEqual(NAME)
+  const runs = l[n]!
+  const col = (c: string) => runs.filter((r) => r[1] === c).map((r) => r[0]).join('')
+  expect(col('#f85149')).toBe('┏┓╻┏━┓┏━┓╺┳┓')
+  expect(NAME[0]!.slice(0, 15).replace(/ /g, '')).toBe(col('#f85149'))
+  expect(NAME[0]!.slice(15).replace(/ /g, '')).toBe(col('#e6edf3'))
+  // centered: the same margin on both sides of the 30-column name at 40 columns
+  expect(rows[n]!.length - rows[n]!.trimStart().length).toBe(5)
+  expect(find(plain(packLines(v({ role: 'pack', name: 'api-fix' }), t0)), /pack · /)).toMatch(/^ +pack · api-fix$/)
+  expect(find(rows, /pack · /)).toBeUndefined()
 })
 
-test('pack pane shows baseline and pin', () => {
-  const pv = v({ role: 'pack', name: 'x', packs: [pk('x', { baseline: { command: 'npm test', summary: '12 pass, 1 fail', at: '' }, pinned: 'abcdef1234567', cost: { usd: 0.5, pups: 2, running: 1, models: [] } })] })
-  const l = packLines(pv)
-  expect(l).toContain('baseline: npm test → 12 pass, 1 fail')
-  expect(l).toContain('pinned: abcdef1')
-  expect(l).toContain('cost: $0.50 · 2 pups')
-  const bare = packLines(v({ role: 'pack', name: 'x', packs: [pk('x')] }))
-  expect(bare).toContain('baseline: –')
-  expect(bare.some((x) => x.startsWith('pinned') || x.startsWith('cost'))).toBe(false)
+test('narrow pane (30 columns): shorter status words, margin 1, nothing wider than the pane', () => {
+  const packs = [pk('talen', { status: 'review', contextPct: 22, updatedAt: at(3), cost: cost(1.4, 3) }), pk('steden', { lastProgressAt: at(34), cost: cost(0.81, 2, ['claude-sonnet-5-5']) })]
+  const l = plain(alphaLines(v({ packs, run: 'snelle-test-van-bloodhound' }), t0, 30))
+  expect(Math.max(...l.map((x) => [...x].length))).toBeLessThanOrEqual(30)
+  expect(l).toContain(' ◐ talen  review   22%  $1.40')
+  expect(l).toContain('   round 1 · sent 3 min ago')
+  expect(l).toContain('   silent 34m · 2 pups…')
+  expect(l).toContain(' run      snelle-test-van…')
 })
 
-test('pack lines include the stop line; a broken run shows "no run"; no view shows nothing', () => {
-  const pv = v({ role: 'pack', name: 'api-fix' })
-  expect(packLines(pv).at(-1)).toBe('stop: only after the done tool')
-  expect(packLines(pv)[1]).toBe('status: working · ctx 38%')
-  expect(alphaLines(v({ ok: false }))).toEqual(['no run'])
-  expect(packLines(v({ ok: false, role: 'pack' }))).toEqual(['no run'])
+test('the run line drops the date and time the run id starts with', () => {
+  const l = plain(alphaLines(v({ packs: [], run: '20261128-1700-paneelcheck' }), t0, 40))
+  expect(l.some((x) => /run\s+paneelcheck$/.test(x))).toBe(true)
+})
+
+test('pack pane: status, baseline, last verdict, cost and the stop line at the bottom', () => {
+  const x = pk('talen', { status: 'review', contextPct: 22, updatedAt: at(3), baseline: { command: 'npm test', summary: '41 passed, 0 failed', at: '' }, pinned: 'a3f9c21abc', cost: cost(1.4, 3, ['claude-sonnet-5-5', 'claude-haiku-4-5-20251001']) })
+  const verdicts = { talen: { pack: 'talen', approved: false, notes: '1) add a test for an empty list\n2) README example uses old flag', commit: null, piece: null, at: '', round: 1 } }
+  const l = plain(packLines(v({ role: 'pack', name: 'talen', packs: [x], verdicts }), t0, 40, 33))
+  expect(l).toHaveLength(33)
+  expect(l).toContain('  ◐ in review                  ctx 22%')
+  expect(l).toContain('    round 2 · sent 3 min ago')
+  expect(l).toContain('  command  npm test')
+  expect(l).toContain('  pinned   a3f9c21')
+  expect(find(l, /LAST VERDICT/)).toMatch(/^ {2}LAST VERDICT ─+ round 1 · rejected$/)
+  expect(l).toContain('  1) add a test for an empty list')
+  expect(l).toContain('  spent    $1.40')
+  expect(l).toContain('  pups     3 · sonnet, haiku')
+  expect(l.at(-1)).toBe('  stop     only after the done tool')
+  expect(l.at(-2)).toMatch(/^ +─+$/)
+  const bare = plain(packLines(v({ role: 'pack', name: 'x', packs: [pk('x')] }), t0))
+  expect(bare).toContain('  result   –')
+  expect(bare.some((y) => y.includes('LAST VERDICT') || y.includes('COST') || y.includes('pinned'))).toBe(false)
+})
+
+test('a broken run shows "no run"; no view shows nothing', () => {
+  expect(plain(alphaLines(v({ ok: false })))).toEqual(['no run'])
+  expect(plain(packLines(v({ ok: false, role: 'pack' })))).toEqual(['no run'])
   expect(alphaLines(null)).toEqual([])
+  expect(packLines(null)).toEqual([])
 })
 
 const fake = (role: any, files: Record<string, string>) => {
@@ -96,18 +171,19 @@ test('refresh: broken or missing run folder gives ok: false; role none clears th
   const none = fake(undefined, {})
   await refresh(none.$)
   expect(none.view()).toBe(null)
-  const ok = fake({ role: 'alpha', run: 'r1', name: null }, { [`${D}/run.json`]: '{"goal":"g"}', [`${D}/pack/a.json`]: JSON.stringify(newPack('a')) })
+  const verdict = { pack: 'a', approved: false, notes: 'n', commit: null, piece: null, at: '', round: 2 }
+  const ok = fake({ role: 'alpha', run: 'r1', name: null }, { [`${D}/run.json`]: '{"goal":"g","createdAt":"2026-11-28T09:00:00Z"}', [`${D}/pack/a.json`]: JSON.stringify(newPack('a')), [`${D}/verdicts/a.json`]: JSON.stringify(verdict) })
   await refresh(ok.$)
-  expect(ok.view()).toMatchObject({ ok: true, goal: 'g', packs: [{ name: 'a' }] })
+  expect(ok.view()).toMatchObject({ ok: true, goal: 'g', startedAt: '2026-11-28T09:00:00Z', packs: [{ name: 'a' }], verdicts: { a: { round: 2 } } })
 })
 
-test('openPanes: alpha and pack titles; no role opens nothing', async () => {
+test('openPanes: alpha and pack titles on a black background; no role opens nothing', async () => {
   const a = fake({ role: 'alpha', run: 'r1', name: null }, {})
   await openPanes(a.$)
-  expect(a.opened).toEqual([{ id: 'bloodhound-alpha', title: 'BLOODHOUND · ALPHA' }])
+  expect(a.opened).toEqual([{ id: 'bloodhound-alpha', title: 'BLOODHOUND · ALPHA', backgroundColor: '#000000' }])
   const p = fake({ role: 'pack', run: 'r1', name: 'a' }, {})
   await openPanes(p.$)
-  expect(p.opened).toEqual([{ id: 'bloodhound-pack', title: 'BLOODHOUND · PACK' }])
+  expect(p.opened).toEqual([{ id: 'bloodhound-pack', title: 'BLOODHOUND · PACK', backgroundColor: '#000000' }])
   const n = fake(undefined, {})
   await openPanes(n.$)
   expect(n.opened).toEqual([])
@@ -121,6 +197,7 @@ test('the alpha pane lists the packs on terminal and mobile, the band shows the 
   for (const surface of ['terminal', 'mobile']) {
     const ui = await $.ui.mount(PANE('bloodhound-alpha', surface))
     expect((await ui.find({ type: 'Text', text: /api-fix/ }))?.text).toContain('working')
+    expect(await ui.drawn()).toMatchObject({ type: 'Box', props: { backgroundColor: '#000000' } })
     await ui.unmount()
   }
 })
@@ -129,7 +206,7 @@ test('the band shows the summary line for the alpha only', async ($, on) => {
   on('state.get', () => ({ value: { value: v() } as any }))
   const band = (props: any = {}) => ({ plugin: 'bloodhound', component: 'AbovePrompt', requestId: 'band', surface: 'mobile', props: { hasSurvey: false, isCollapsed: false, isWorking: false, ...props } }) as any
   const ui = await $.ui.mount(band())
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('4 pack · 0 needs you · 5h 62% · week 41%')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('4 packs · 0 need you · 5h 62% · week 41%')
   await ui.unmount()
 })
 test('without a role nothing is drawn in the pane or the band', async ($, on) => {
@@ -140,12 +217,9 @@ test('without a role nothing is drawn in the pane or the band', async ($, on) =>
   await ui.unmount()
 })
 
-test('logo: small inline or in a narrow dock, large only in a wide dock; every line fits', () => {
-  expect(logoFor('inline', 200)).toBe(LOGO_SMALL)
-  expect(logoFor('dock', 30)).toBe(LOGO_SMALL)
-  expect(logoFor('dock', 42)).toBe(LOGO_LARGE)
-  const width = (l: [string, string | null][]) => l.map(([s]) => s).join('').length
-  expect(Math.max(...LOGO_SMALL.map(width))).toBeLessThanOrEqual(22)
-  expect(Math.max(...LOGO_LARGE.map(width))).toBeLessThanOrEqual(40)
-  for (const logo of [LOGO_SMALL, LOGO_LARGE]) expect(logo.flat().map(([, c]) => c)).toContain('#e5534b')
+test('logo: the head fits the narrowest pane and keeps the ear red', () => {
+  const width = (l: [string, string | null][]) => l.map(([t]) => [...t].length).reduce((a, b) => a + b, 0)
+  expect(Math.max(...LOGO.map(width))).toBeLessThanOrEqual(16)
+  expect(Math.max(...NAME.map((n) => [...n].length))).toBeLessThanOrEqual(30)
+  expect(LOGO.flat().map(([, c]) => c)).toContain('#f85149')
 })

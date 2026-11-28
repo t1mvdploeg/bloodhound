@@ -61,7 +61,7 @@ test('join: bad argument is sluggified, an empty slug is rejected, traversal nev
 
 test('status: summary line plus one line per pack', async () => {
   const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { status: 'stuck' }, b: { status: 'review' } } })
-  expect((await status(s.$)).text).toBe('2 pack · 1 needs you · 5h 62% · week –\na: stuck\nb: in review')
+  expect((await status(s.$)).text).toBe('2 packs · 1 needs you · 5h 62% · week –\na: stuck\nb: in review')
   expect((await status(setup({ run: false }).$)).text).toBe('No bloodhound run is active.')
 })
 

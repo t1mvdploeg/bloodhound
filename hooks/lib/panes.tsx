@@ -1,22 +1,102 @@
 import { atom, read } from 'claude-code'
 import type { PluginState, Register } from 'claude-code'
-import { LIMITS, type AlphaFile, type PackFile } from './types'
+import { LIMITS, type AlphaFile, type Limits, type PackFile, type Verdict } from './types'
 import { summaryLine } from './rules'
 import { silent } from './heartbeat'
-import { limitsFor, listPacks, readAlpha, readPack, readRun } from './runs'
+import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from './runs'
 import { getRole } from './role'
-import { LOGO_LARGE, LOGO_SMALL, type LogoLine } from './logo'
+import { LOGO, NAME } from './logo'
 
 type On = Parameters<Register>[0]
 type Dollar = any
-type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number }
+type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number; startedAt?: string; verdicts?: Record<string, Verdict> }
 
 const ALPHA_PANE = 'bloodhound-alpha'
 const PACK_PANE = 'bloodhound-pack'
 const viewRef = { plugin: 'bloodhound', key: 'view' } as const
 const view = atom(viewRef, null)
 
-export const STOP_LINE = 'stop: only after the done tool'
+// Palette: one accent (the ear red); the rest is a grey ladder on black.
+export const K = { hi: '#e6edf3', fg: '#c9d1d9', mid: '#8b949e', dim: '#6e7681', rule: '#2a3038', red: '#f85149' }
+export const BG = '#000000'
+export const STOP_LINE = 'only after the done tool'
+
+// A pane line is a list of [text, color | null, bold?] runs; the render only maps them to Text.
+export type Run = [string, string | null, boolean?]
+export type Line = Run[]
+export const plain = (lines: Line[]): string[] => lines.map((l) => l.map((r) => r[0]).join(''))
+
+type St = { fg?: string; bold?: boolean }
+const len = (s: string) => [...s].length
+// Shorten to n columns at a word or hyphen boundary, ending in an ellipsis.
+export function fit(s: string, n: number): string {
+  if (len(s) <= n) return s
+  const cut = [...s].slice(0, Math.max(0, n - 1)).join('')
+  const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('-'))
+  return (at > n / 2 ? cut.slice(0, at) : cut).replace(/[ \-·]+$/, '') + '…'
+}
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+// claude-sonnet-5-5 -> sonnet
+const model = (m: string) => m.replace(/^claude-/, '').replace(/(-\d+)+$/, '')
+const models = (c: NonNullable<PackFile['cost']>) => [...new Set(c.models.map(model))].join(', ')
+const usd = (n: number | null | undefined) => (n == null ? '–' : `$${n.toFixed(2)}`)
+const pct = (n: number | null | undefined) => (n == null ? '–' : `${n}%`)
+const mins = (iso: string | undefined, nowMs: number) => { const t = Date.parse(iso ?? ''); return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((nowMs - t) / 60_000)) }
+const dur = (m: number) => (m < 1 ? '<1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`)
+
+// A fixed grid of terminal cells, filled by put/right/center, then read out as runs per row.
+function Pane(W: number, H: number) {
+  type Cell = { ch: string; fg?: string; bold?: boolean }
+  const rows: Cell[][] = []
+  const row = (r: number) => (rows[r] ??= Array.from({ length: W }, () => ({ ch: ' ' })))
+  const m = W >= 40 ? 2 : 1, end = W - 1 - m
+  const p = {
+    W, H, m, end, r: 0,
+    put(r: number, c: number, s: string, st: St = {}) { [...s].forEach((ch, i) => { if (c + i >= 0 && c + i < W) row(r)[c + i] = { ch, ...st } }) },
+    right(r: number, e: number, s: string, st?: St) { p.put(r, e - len(s) + 1, s, st) },
+    center(r: number, s: string, st?: St) { p.put(r, Math.floor((W - len(s)) / 2), s, st) },
+    blank(n = 1) { p.r += n },
+    logo() {
+      const w = Math.max(...LOGO.map((l) => l.reduce((a, [t]) => a + len(t), 0)))
+      const off = Math.floor((W - w) / 2)
+      for (const line of LOGO) { let c = off; for (const [t, col] of line) { if (col) p.put(p.r, c, t, { fg: col }); c += len(t) } p.r++ }
+    },
+    // A dim section label, a hairline rule to the right edge, and optional labels set into the rule.
+    section(label: string, st: St = { fg: K.dim }, marks: [number, string, St?][] = []) {
+      p.put(p.r, m, label, st)
+      for (let c = m + len(label) + 1; c <= end; c++) row(p.r)[c] = { ch: '─', fg: K.rule }
+      // Labels set into the rule: the rule stops before the first one, so column heads stand alone.
+      const first = Math.min(end + 1, ...marks.map(([e, s]) => e - len(s)))
+      for (let c = first; c <= end; c++) row(p.r)[c] = { ch: ' ' }
+      for (const [e, s, mst] of marks) p.right(p.r, e, s, mst ?? { fg: K.dim })
+      p.r++
+    },
+    kv(k: string, v: string, vst: St = { fg: K.fg }) { p.put(p.r, m, k, { fg: K.dim }); p.put(p.r, m + 9, fit(v, end - m - 8), vst); p.r++ },
+    lines(): Line[] {
+      return Array.from({ length: Math.max(p.r, rows.length) }, (_, i) => {
+        const out: Line = []
+        for (const { ch, fg, bold } of row(i)) {
+          const last = out.at(-1)
+          if (last && last[1] === (fg ?? null) && !!last[2] === !!bold) last[0] += ch
+          else out.push(bold ? [ch, fg ?? null, true] : [ch, fg ?? null])
+        }
+        const tail = out.at(-1)
+        if (tail && tail[1] === null) { tail[0] = tail[0].trimEnd(); if (!tail[0]) out.pop() }
+        return out
+      })
+    },
+  }
+  return p
+}
+type PaneT = ReturnType<typeof Pane>
+
+function head(p: PaneT, sub?: string) {
+  p.logo(); p.blank()
+  const w = Math.max(...NAME.map(len)), off = Math.floor((p.W - w) / 2), cut = Math.round(w * 0.5)
+  for (const line of NAME) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch, { fg: i < cut ? K.red : K.hi }) }); p.r++ }
+  if (sub) p.center(p.r++, sub, { fg: K.dim })
+  p.blank()
+}
 
 export function statusWord(p: PackFile): string {
   switch (p.status) {
@@ -35,45 +115,146 @@ export function statusWord(p: PackFile): string {
     case 'handover': return 'handing over'
   }
 }
-const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '✗', approved: '✓', stuck: '!', paused: '⏸', planned: '○', pups: '◎', handover: '↻' }
-const ctx = (v: number | null) => (v === null ? '' : `  ctx ${v}%`)
-// claude-sonnet-5-5 -> sonnet
-const model = (m: string) => m.replace(/^claude-/, '').replace(/(-\d+)+$/, '')
-const cost = (c: PackFile['cost']) => {
-  if (!c) return ''
-  const models = [...new Set(c.models.map(model))]
-  return `${c.usd === null ? '–' : `$${c.usd.toFixed(2)}`} · ${c.pups} pups${models.length ? ` (${models.join(', ')})` : ''}`
+// The status word on a pane row: a rejection's reason goes on the detail line, and a narrow pane gets shorter words.
+export function paneWord(p: PackFile, compact: boolean): string {
+  switch (p.status) {
+    case 'waiting': return compact ? 'asking' : 'asking alpha'
+    case 'review': return compact ? 'review' : 'in review'
+    case 'rejected': return 'rejected'
+    case 'handover': return compact ? 'handover' : 'handing over'
+    case 'pups': return `pups ${p.cost?.running ?? 0}`
+    default: return statusWord(p)
+  }
+}
+// '‖' for paused: the pause emoji is two cells wide and would push the figures out of their column.
+const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '×', approved: '✓', stuck: '!', paused: '‖', planned: '○', pups: '◎', handover: '↻' }
+
+type Need = { name: string; what: string; kind: 'stuck' | 'howl' | 'question' }
+// One line per pack that needs the user: stuck first, then a howl, then a question.
+function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
+  return packs.flatMap((p): Need[] => {
+    if (p.status === 'stuck') return [{ name: p.name, what: p.rejections ? `rejected ${plural(p.rejections, 'time')}` : 'needs a decision', kind: 'stuck' }]
+    if (silent(p, nowMs, l)) return [{ name: p.name, what: `silent ${mins(p.lastProgressAt, nowMs)} min`, kind: 'howl' }]
+    if (p.status === 'waiting' && p.question) return [{ name: p.name, what: p.question, kind: 'question' }]
+    return []
+  })
 }
 
-// Pure view models: what the panes print, line by line.
-export function alphaLines(v: View | null, nowMs = Date.now()): string[] {
-  if (!v) return []
-  if (!v.ok) return ['no run']
-  const needs = v.packs.filter((p) => p.status === 'stuck').map((p) => p.name)
-  const l = { ...LIMITS, silentMin: v.silentMin ?? LIMITS.silentMin }
-  const quiet = v.packs.filter((p) => silent(p, nowMs, l)).map((p) => p.name)
-  return [
-    `run: ${v.run}`,
-    summaryLine(v.packs, v.alpha) + (v.alpha?.paused ? ' · paused' : ''),
-    ...v.packs.map((p) => `${GLYPH[p.status]} ${p.name}  ${statusWord(p)}${ctx(p.contextPct)}${p.cost ? `  ${cost(p.cost)}` : ''}`),
-    ...(quiet.length ? [`howl: ${quiet.join(', ')}`] : []),
-    `needs you: ${needs.join(', ') || 'nothing'}`,
-  ]
+// The line under a pack's name, most important part first: silence, then the round or rejection note, then the pups.
+function detail(p: PackFile, v: Verdict | undefined, nowMs: number, l: Limits): [string, string][] {
+  const parts: [string, string][] = []
+  if (silent(p, nowMs, l)) parts.push([`silent ${mins(p.lastProgressAt, nowMs)}m`, K.mid])
+  if (p.status === 'review') parts.push([`round ${(v?.round ?? 0) + 1} · sent ${dur(mins(p.updatedAt, nowMs))} ago`, K.dim])
+  else if (p.status === 'rejected') { const n = (p.lastFromAlpha ?? '').split('\n').map((x) => x.trim()).find(Boolean); if (n) parts.push([n, K.dim]) }
+  else if (p.status === 'waiting' && p.question) parts.push([p.question, K.dim])
+  else if (['working', 'pups'].includes(p.status) && p.cost?.pups) parts.push([[plural(p.cost.pups, 'pup'), models(p.cost)].filter(Boolean).join(' · '), K.dim])
+  return parts.map(([t, c], i) => [i ? ` · ${t}` : t, c])
 }
-export function packLines(v: View | null): string[] {
+// Draws the detail runs from column c; a shortened run ends the line.
+function putDetail(p: PaneT, c: number, parts: [string, string][]) {
+  for (const [t, col] of parts) {
+    const room = p.end - c + 1
+    if (room < 4) break
+    const s = fit(t, room); p.put(p.r, c, s, { fg: col }); c += len(s)
+    if (s !== t) break
+  }
+  if (parts.length) p.r++
+}
+
+const NO_RUN: Line[] = [[['no run', K.mid]]]
+
+// Pure view models: what the panes print, as lines of runs. W is the pane width in columns, H its height in rows.
+export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): Line[] {
   if (!v) return []
-  const p = v.ok ? v.packs.find((x) => x.name === v.name) : undefined
-  if (!p) return ['no run']
-  return [
-    `brief: ${v.goal}`,
-    `status: ${statusWord(p)}${p.contextPct === null ? '' : ` · ctx ${p.contextPct}%`}`,
-    `checks: ${p.checks.length ? p.checks.map((c) => `${c.name} ${c.ok ? '✓' : '✗'}`).join('  ') : '–'}`,
-    `baseline: ${p.baseline ? `${p.baseline.command} → ${p.baseline.summary}` : '–'}`,
-    ...(p.pinned ? [`pinned: ${p.pinned.slice(0, 7)}`] : []),
-    ...(p.cost ? [`cost: ${cost(p.cost)}`] : []),
-    `last from alpha: ${p.lastFromAlpha ? `"${p.lastFromAlpha.slice(0, 80)}"` : '–'}`,
-    STOP_LINE,
-  ]
+  if (!v.ok) return NO_RUN
+  const p = Pane(W, H), { m, end } = p
+  const l = { ...LIMITS, silentMin: v.silentMin ?? LIMITS.silentMin }
+  head(p)  // the host title already says ALPHA
+
+  const needs = needsYou(v.packs, nowMs, l)
+  if (needs.length) {
+    p.section('NEEDS YOU', { fg: K.red, bold: true }, [[end, String(needs.length), { fg: K.red, bold: true }]])
+    for (const n of needs) {
+      p.put(p.r, m - 1, '▌', { fg: K.red })
+      p.put(p.r, m, n.name, { fg: K.hi, bold: true })
+      p.right(p.r, end, n.kind, { fg: K.dim })
+      const c = m + len(n.name) + 1
+      p.put(p.r, c, fit(n.what, end - len(n.kind) - c), { fg: K.fg })
+      p.r++
+    }
+    p.blank()
+  }
+
+  const compact = W < 40, ctxEnd = end - 7, gap = compact ? 1 : 2
+  // Name and status share the room left of the ctx column; a long name is shortened, never the figures.
+  const nameW = Math.min(Math.max(0, ...v.packs.map((x) => len(x.name))), ctxEnd - 4 - (m + 2) - gap - 6)
+  p.section('PACKS', undefined, [[ctxEnd, 'ctx'], [end, 'cost']])
+  if (!v.packs.length) p.put(p.r++, m, 'no packs yet', { fg: K.dim })
+  v.packs.forEach((x, i) => {
+    if (i) p.blank()
+    const hot = needs.some((n) => n.name === x.name)
+    p.put(p.r, m, GLYPH[x.status], { fg: hot ? K.red : x.status === 'working' ? K.hi : K.mid })
+    p.put(p.r, m + 2, fit(x.name, nameW), { fg: K.hi, bold: true })
+    const at = m + 2 + nameW + gap, ctxW = x.contextPct === null ? 0 : len(`${x.contextPct}%`)
+    p.put(p.r, at, fit(paneWord(x, compact), ctxEnd - ctxW - at), { fg: K.mid })
+    if (x.contextPct !== null) p.right(p.r, ctxEnd, `${x.contextPct}%`, { fg: K.fg })
+    if (x.cost) p.right(p.r, end, usd(x.cost.usd), { fg: K.fg })
+    p.r++
+    putDetail(p, m + 2, detail(x, v.verdicts?.[x.name], nowMs, l))
+  })
+  p.blank()
+
+  const a = v.alpha, u = a?.usage
+  p.section('RUN')
+  p.kv('run', v.run.replace(/^\d{8}-\d{4}-/, ''))  // the id starts with date and time; elapsed already says when
+  p.kv('elapsed', v.startedAt && !Number.isNaN(Date.parse(v.startedAt)) ? dur(mins(v.startedAt, nowMs)) : '–')
+  p.kv('cost', v.packs.some((x) => x.cost?.usd != null) ? `${usd(v.packs.reduce((s, x) => s + (x.cost?.usd ?? 0), 0))} total` : '–')
+  if (u && (u.fiveHour !== null || u.week !== null)) p.kv('usage', `5h ${pct(u.fiveHour)} · week ${pct(u.week)}`)  // no reading: no line
+  p.kv('context', `alpha ${pct(a?.contextPct)}`)
+  if (a?.paused) p.kv('state', 'paused')
+  return p.lines()
+}
+
+export function packLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): Line[] {
+  if (!v) return []
+  const x = v.ok ? v.packs.find((y) => y.name === v.name) : undefined
+  if (!x) return NO_RUN
+  const p = Pane(W, H), { m, end } = p
+  const l = { ...LIMITS, silentMin: v.silentMin ?? LIMITS.silentMin }
+  const verdict = v.verdicts?.[x.name]
+  head(p, `pack · ${x.name}`)
+
+  p.section('STATUS')
+  p.put(p.r, m, GLYPH[x.status], { fg: x.status === 'stuck' ? K.red : K.mid })
+  p.put(p.r, m + 2, paneWord(x, false), { fg: K.hi, bold: true })
+  if (x.contextPct !== null) p.right(p.r, end, `ctx ${x.contextPct}%`, { fg: K.fg })
+  p.r++
+  putDetail(p, m + 2, detail(x, verdict, nowMs, l))
+  p.blank()
+
+  p.section('BASELINE')
+  p.kv('command', x.baseline?.command ?? '–')
+  p.kv('result', x.baseline?.summary ?? '–')
+  if (x.pinned) p.kv('pinned', x.pinned.slice(0, 7))
+  p.blank()
+
+  if (verdict) {
+    p.section('LAST VERDICT', undefined, [[end, `round ${verdict.round} · ${verdict.approved ? 'approved' : 'rejected'}`]])
+    for (const n of verdict.notes.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 4)) p.put(p.r++, m, fit(n, end - m + 1), { fg: K.fg })
+    p.blank()
+  }
+
+  if (x.cost) {
+    p.section('COST')
+    p.kv('spent', usd(x.cost.usd))
+    p.kv('pups', [x.cost.pups, models(x.cost)].filter((t) => t !== '').join(' · '))
+  }
+
+  // Pinned to the bottom: the one rule this session cannot break.
+  p.r = Math.max(p.r + 1, p.H - 2)
+  p.section('')
+  p.kv('stop', STOP_LINE)
+  return p.lines()
 }
 
 // Timer body and the only writer of the view. A broken run folder gives ok: false, never a throw.
@@ -85,7 +266,9 @@ export async function refresh($: Dollar): Promise<void> {
     const run = await readRun($, r.run)
     if (run) {
       const packs = r.role === 'alpha' ? await listPacks($, r.run) : [await readPack($, r.run, r.name ?? '')].filter((p) => p !== null)
-      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, alpha: await readAlpha($, r.run), packs }
+      const verdicts: Record<string, Verdict> = {}
+      for (const p of packs) { const d = await readVerdict($, r.run, p.name).catch(() => null); if (d) verdicts[p.name] = d }
+      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, startedAt: run.createdAt, alpha: await readAlpha($, r.run), packs, verdicts }
     }
   } catch { /* stays ok: false */ }
   await $.state.set(viewRef, v)
@@ -100,34 +283,31 @@ export async function openPanes($: Dollar): Promise<void> {
     await refresh($)
     timer?.cancel()
     timer = $.clock.every(2000, () => { void refresh($).catch(() => {}) })
-    void $.ui.open(r.role === 'alpha' ? { id: ALPHA_PANE, title: 'BLOODHOUND · ALPHA' } : { id: PACK_PANE, title: 'BLOODHOUND · PACK' })
+    void $.ui.open({ id: r.role === 'alpha' ? ALPHA_PANE : PACK_PANE, title: r.role === 'alpha' ? 'BLOODHOUND · ALPHA' : 'BLOODHOUND · PACK', backgroundColor: BG })
   } catch { /* the panes are optional */ }
 }
 
-// Inline above the prompt rows are scarce, so the large logo only goes in a dock wide enough for it.
-export function logoFor(placement: 'dock' | 'inline', columns: number): LogoLine[] {
-  return placement === 'dock' && columns >= 42 ? LOGO_LARGE : LOGO_SMALL
-}
-function paneBody($: Dollar, e: any, lines: string[]) {
+// An empty list (no role or view) draws nothing, not even the logo.
+function paneBody($: Dollar, e: any, lines: Line[]) {
   const { Box, Text } = $.ui.resolve(e)
-  if (!lines.length) return <Box flexDirection="column" />  // no role or view: nothing, not even the logo
-  const logo = logoFor(e.props.placement, e.props.bodyColumns)
+  if (!lines.length) return <Box flexDirection="column" />
   return (
-    <Box flexDirection="column">
-      {logo.map((runs, i) => <Text key={`l${i}`}>{runs.map(([s, c], j) => <Text key={String(j)} color={c ?? undefined}>{s}</Text>)}</Text>)}
-      <Text><Text bold>bloodhound</Text></Text>
-      <Text> </Text>
-      {lines.map((l, i) => <Text key={String(i)}>{l}</Text>)}
+    <Box flexDirection="column" backgroundColor={BG}>
+      {lines.map((l, i) => (
+        <Text key={String(i)}>{l.length ? l.map(([s, c, b], j) => <Text key={String(j)} color={c ?? undefined} bold={b || undefined}>{s}</Text>) : ' '}</Text>
+      ))}
     </Box>
   )
 }
+// The dock is about 40 columns; a wider pane (inline) keeps a readable width instead of spreading the figures.
+const widthOf = (e: any) => Math.min(56, Math.max(24, Number(e.props.bodyColumns) || 40))
 
 export function registerPanes(on: On): void {
   on('ui.render', { component: 'Pane', requestId: ALPHA_PANE }, async ($, e) => {
-    return paneBody($, e, alphaLines((await read($, view)) as View | null, await $.clock.now()))
+    return paneBody($, e, alphaLines((await read($, view)) as View | null, await $.clock.now(), widthOf(e), e.props.scroll?.bodyRows ?? 0))
   })
   on('ui.render', { component: 'Pane', requestId: PACK_PANE }, async ($, e) => {
-    return paneBody($, e, packLines((await read($, view)) as View | null))
+    return paneBody($, e, packLines((await read($, view)) as View | null, await $.clock.now(), widthOf(e), e.props.scroll?.bodyRows ?? 0))
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const v = (await read($, view)) as View | null

@@ -51,7 +51,7 @@ test('needsHandover', async () => {
 
 test('summaryLine', async () => {
   const ps = [pack(), pack({ status: 'stuck' }), pack()]
-  expect(summaryLine(ps, alpha(62, 41))).toBe('3 pack · 1 needs you · 5h 62% · week 41%')
-  expect(summaryLine(ps, alpha(null, null))).toBe('3 pack · 1 needs you · usage –')
-  expect(summaryLine(ps, null)).toBe('3 pack · 1 needs you · usage –')
+  expect(summaryLine(ps, alpha(62, 41))).toBe('3 packs · 1 needs you · 5h 62% · week 41%')
+  expect(summaryLine(ps, alpha(null, null))).toBe('3 packs · 1 needs you · usage –')
+  expect(summaryLine(ps, null)).toBe('3 packs · 1 needs you · usage –')
 })
