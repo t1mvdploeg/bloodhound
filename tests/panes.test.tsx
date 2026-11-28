@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { alphaLines, packLines, statusWord, paneWord, plain, refresh, openPanes } from '../hooks/lib/panes'
-import { LOGO, NAME } from '../hooks/lib/logo'
+import { LOGO, NAME, NAME_STACKED } from '../hooks/lib/logo'
 import { newPack } from '../hooks/lib/runs'
 
 const alpha = { sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: 62, week: 41, resetsAt: null }, paused: null }
@@ -90,22 +90,23 @@ test('alpha pane: run section fits the run name, sums the cost and hides usage w
   expect(n).toContain('  elapsed  2h 05m')
 })
 
-test('header: the head, then the name with BLOOD red and the rest bright', () => {
+test('header: the head, then the pagga name, dots grey and letters bright', () => {
   const l = alphaLines(v(), t0)
   const rows = plain(l)
   expect(rows[0]!.trim()).toBe('████████▄')
   expect(l[0]!.at(-1)).toEqual(['████████▄', '#d1d9e0'])
   const n = LOGO.length + 1
-  expect(rows.slice(n, n + 3).map((x) => x.trim())).toEqual(NAME)
+  expect(rows.slice(n, n + 3)).toEqual(NAME)  // 40 columns: the one-line word, edge to edge
   const runs = l[n]!
   const col = (c: string) => runs.filter((r) => r[1] === c).map((r) => r[0]).join('')
-  expect(col('#f85149')).toBe('┏┓╻┏━┓┏━┓╺┳┓')
-  expect(NAME[0]!.slice(0, 15).replace(/ /g, '')).toBe(col('#f85149'))
-  expect(NAME[0]!.slice(15).replace(/ /g, '')).toBe(col('#e6edf3'))
-  // centered: the same margin on both sides of the 30-column name at 40 columns
-  expect(rows[n]!.length - rows[n]!.trimStart().length).toBe(5)
-  expect(find(plain(packLines(v({ role: 'pack', name: 'api-fix' }), t0)), /pack · /)).toMatch(/^ +pack · api-fix$/)
-  expect(find(rows, /pack · /)).toBeUndefined()
+  expect(col('#8b949e').replace(/░/g, '')).toBe('')
+  expect(col('#f0f2f5')).not.toContain('░')
+})
+
+test('header: under 40 columns the name stacks BLOOD over HOUND', () => {
+  const rows = plain(alphaLines(v(), t0, 30))
+  const n = LOGO.length + 1
+  expect(rows.slice(n, n + 6).map((x) => x.trim())).toEqual(NAME_STACKED)
 })
 
 test('narrow pane (30 columns): shorter status words, margin 1, nothing wider than the pane', () => {
@@ -220,6 +221,7 @@ test('without a role nothing is drawn in the pane or the band', async ($, on) =>
 test('logo: the head fits the narrowest pane and keeps the ear red', () => {
   const width = (l: [string, string | null][]) => l.map(([t]) => [...t].length).reduce((a, b) => a + b, 0)
   expect(Math.max(...LOGO.map(width))).toBeLessThanOrEqual(16)
-  expect(Math.max(...NAME.map((n) => [...n].length))).toBeLessThanOrEqual(30)
+  expect(Math.max(...NAME.map((n) => [...n].length))).toBe(40)
+  expect(Math.max(...NAME_STACKED.map((n) => [...n].length))).toBeLessThanOrEqual(30)
   expect(LOGO.flat().map(([, c]) => c)).toContain('#f85149')
 })

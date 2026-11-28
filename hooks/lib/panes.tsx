@@ -5,7 +5,7 @@ import { summaryLine } from './rules'
 import { silent } from './heartbeat'
 import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from './runs'
 import { getRole } from './role'
-import { LOGO, NAME } from './logo'
+import { LOGO, NAME, NAME_STACKED } from './logo'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -92,8 +92,9 @@ type PaneT = ReturnType<typeof Pane>
 
 function head(p: PaneT, sub?: string) {
   p.logo(); p.blank()
-  const w = Math.max(...NAME.map(len)), off = Math.floor((p.W - w) / 2), cut = Math.round(w * 0.5)
-  for (const line of NAME) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch, { fg: i < cut ? K.red : K.hi }) }); p.r++ }
+  const name = p.W >= len(NAME[0]!) ? NAME : NAME_STACKED  // the one-line word is 40 columns; narrower panes stack it
+  const w = Math.max(...name.map(len)), off = Math.floor((p.W - w) / 2)
+  for (const line of name) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch, { fg: ch === '░' ? K.mid : '#f0f2f5' }) }); p.r++ }
   if (sub) p.center(p.r++, sub, { fg: K.dim })
   p.blank()
 }
