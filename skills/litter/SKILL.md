@@ -1,6 +1,6 @@
 ---
-name: variants
-description: "Use when the user types /bloodhound:variants <goal>, or wants several design variants built side by side by separate sessions and then wants to pick one: one build pack per variant, each with screenshots as evidence, filed as a round in the mockup gallery. Also use when a `[bloodhound]` message arrives in a session that runs a variants run."
+name: litter
+description: "Use when the user types /bloodhound:litter <goal>, or wants several design variants built side by side by separate sessions and then wants to pick one: one build pack per variant, each with screenshots as evidence, filed as a round in the mockup gallery. Also use when a `[bloodhound]` message arrives in a session that runs a variants run."
 ---
 
 # Variants
@@ -13,14 +13,14 @@ You are the alpha of a variants run. The run mechanics are those of the `bloodho
 
 Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle, besides the questions the alpha skill always asks:
 - the subject (a screen, logo, component), as a short slug, for example `landing`;
-- how many variants: default 3, at most 3 at once;
+- how many variants: default 3, at most `maxPack` at once (the `Caps:` line of `start_run`);
 - what differs between them (for example layout, tone, density). One line per variant.
 
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every variant is finished and presentable, shows its screenshots, and differs from the others as agreed.
 2. Say in one line how heavy the run is (packs, model, roughly how many hours), before registering the first pack.
-3. Per variant, label `3A`, `3B`, `3C`, register a build pack: `add_pack({ name: 'v3a', kind: 'build', cwd: <project>/.claude/worktrees/bh-v3a, evidence: 'screens' })`. Names are letters, digits, `_` and `-`; the cwd must end in `.claude/worktrees/bh-<name>`. Optional `model` is available. Mockup packs skip `verify`: this is the one exception to the alpha rule that every build pack with tests gets one.
+3. Per variant, label `3A`, `3B`, `3C`, register a build pack right before you start it (open packs count toward `maxPack`; keep the other variants in your own list): `add_pack({ name: 'v3a', kind: 'build', cwd: <project>/.claude/worktrees/bh-v3a, evidence: 'screens' })`. Names are letters, digits, `_` and `-`; the cwd must end in `.claude/worktrees/bh-<name>`. Optional `model` is available. Mockup packs skip `verify`: this is the one exception to the alpha rule that every build pack with tests gets one.
 4. Start each pack as the alpha skill says (worktree, settings copy, brief in `briefs/<name>.md`, `claude --bg`). Its brief says: write only in `mockups/<subject>/round-<n>/<letter>/` (`<n>` is the gallery round, `<letter>` is `a`, `b`, `c`); do not touch the real site; at sign-off pass the screenshot paths in `screens` with `done`.
 
 

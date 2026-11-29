@@ -1,6 +1,6 @@
 ---
-name: qa
-description: "Use when the user types /bloodhound:qa <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa run."
+name: hunt
+description: "Use when the user types /bloodhound:hunt <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa run."
 ---
 
 # QA
@@ -39,7 +39,7 @@ Before starting, say in one line how heavy the run is: the number of flows, up t
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every flow ran to its end or to the fault that stops it, every finding has steps, a screenshot and a confirmation, and with `fix` every confirmed fault of medium and higher has a green retest.
-2. For the first flow, register the pack: `add_pack({ name: <flow>, kind: 'check', cwd: <project root>, report: 'docs/qa/<topic>/<flow>.md', evidence: 'screens', model })`. Names are letters, digits, `_` and `-`.
+2. For the first flow, register the pack (register each next flow only right before you start it; open packs count toward `maxPack`): `add_pack({ name: <flow>, kind: 'check', cwd: <project root>, report: 'docs/qa/<topic>/<flow>.md', evidence: 'screens', model })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/qa-brief.md` (`<pack>` = `<flow>`) to a file in the run folder, `briefs/<flow>.md`. Its FIRST line must be exactly `bloodhound pack <flow> run <run-id>`. Never put the brief on the command line as typed text.
 4. From the project root, start the pack with the file's content. Bash: `claude --bg --name bh-<flow> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<flow> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 5. Start the next flow only after the previous pack is approved: one browser, one clicker.
@@ -74,4 +74,4 @@ At finish, and when you stop or escalate early, tell the user in one line that a
 
 ## Handover
 
-As in the audit skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.
+As in the sniff skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.

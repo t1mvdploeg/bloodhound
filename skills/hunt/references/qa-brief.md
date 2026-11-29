@@ -63,6 +63,8 @@ Confirm only after you have walked the whole flow. Do not use Chrome yourself wh
 Set `confirmed` to true only when the pup says it holds; put what it saw in `confirmNote`. A finding the pup does not see: set `confirmed` to false and keep its note.
 
 ## Waiting
+If a pup start is refused for maxPups, wait until one finishes, then start the next; you still owe every pup the brief asks for.
+
 Never `sleep` to wait: pups report back and you are woken when they end. Questions go to `ask_alpha`, never to the user. Do not stop to ask whether to go on.
 
 ## Limits

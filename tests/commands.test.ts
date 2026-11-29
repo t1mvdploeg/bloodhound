@@ -172,5 +172,5 @@ test('stop judges the alpha by the run limits', async () => {
     return s
   }
   expect((await stop(old().$)).text).toBe('Only the alpha can stop the run.') // 100 s is inside the default 180 s
-  expect((await stop(old({ aliveMs: 50_000 }).$)).text).toContain('Run r1 ended')
+  expect((await stop(old({ aliveMs: 90_000 }).$)).text).toContain('Run r1 ended')
 })

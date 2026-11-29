@@ -1,6 +1,6 @@
 ---
-name: profile
-description: "Use when the user types /bloodhound:profile [weeks], or asks to build or refresh the profile of how they decide, so a bloodhound alpha can answer pack questions the way they would. Starts no run."
+name: scent
+description: "Use when the user types /bloodhound:scent [weeks], or asks to build or refresh the profile of how they decide, so a bloodhound alpha can answer pack questions the way they would. Starts no run."
 ---
 
 # Profile: build the user profile
@@ -30,4 +30,4 @@ Goal: write `~/.claude/bloodhound/profile.md`, a short profile of how the user d
 6. Scrub: remove anything that looks like a secret, a key, or another person's data.
 7. Show the user the profile in short form and ask whether anything should come out. Apply removals. Only then is the profile final; delete the temp file.
 
-Re-running `/bloodhound:profile` replaces the profile; mention what changed in one line.
+Re-running `/bloodhound:scent` replaces the profile; mention what changed in one line.

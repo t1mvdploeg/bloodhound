@@ -287,12 +287,28 @@ export async function onHandover($: Dollar, e: any): Res {
   return { result: 'Handed over. Stop here; a fresh session continues from your handover file.' }
 }
 
+// Parallel Agent calls in one message run their hooks at once: one at a time, so each sees the pups started before it and no count is lost.
+let spawnQueue: Promise<unknown> = Promise.resolve()
+export function onSpawn($: Dollar, e: any, next: any): Promise<any> {
+  const r = spawnQueue.then(() => spawnOne($, e, next))
+  spawnQueue = r.catch(() => {})
+  return r
+}
+
 // The spawn answer names the model the pup runs on; the pack keeps the distinct ones for its cost line.
-export async function onSpawn($: Dollar, e: any, next: any) {
+async function spawnOne($: Dollar, e: any, next: any) {
+  // Only a pack is capped; an error here lets the pup start (register's .catch), a broken counter must not block work.
+  const pm = await me($)
+  if (pm) {
+    const n = (await $.agent.list().catch(() => [])).filter((a: any) => ['pending', 'running', 'waiting'].includes(a.status)).length
+    const max = limitsFor(await readRun($, pm.run)).maxPups
+    if (n >= max) return { deny: `bloodhound: maxPups ${max} reached (${n} running). Wait until one finishes, then start the next.` }
+  }
   const r = await next(e)
-  const m = r ? await me($) : null
+  const m = r ? pm : null
   // The live agent list drops finished agents, so the spawns are counted here.
-  if (m) await update($, m, (p) => ({ cost: { usd: null, running: 0, ...p.cost, pups: (p.cost?.pups ?? 0) + 1, models: [...new Set([...(p.cost?.models ?? []), ...(r.model ? [r.model as string] : [])])] } }))
+  // A failing counter must not make the caller run next twice.
+  if (m) try { await update($, m, (p) => ({ cost: { usd: null, running: 0, ...p.cost, pups: (p.cost?.pups ?? 0) + 1, models: [...new Set([...(p.cost?.models ?? []), ...(r.model ? [r.model as string] : [])])] } })) } catch {}
   return r
 }
 
@@ -386,7 +402,7 @@ export async function tick($: Dollar): Promise<void> {
   const pause = dead && usageAction(five, week, l) === 'pause'
   const now: number = await $.clock.now()
   const agents: any[] = await $.agent.list().catch(() => [])
-  const running = agents.filter((a) => a.status === 'pending' || a.status === 'running').length
+  const running = agents.filter((a) => a.status === 'pending' || a.status === 'running' || a.status === 'waiting').length
   const pct: number | null = u.context?.percent ?? null
   const handover = pct !== null && pct >= l.packHandoverAt && !p0?.notified?.handover && HANDOVER_FROM.includes(p0?.status as string)
   // The usage reading goes to the alpha too: its own numbers go stale while it idles.

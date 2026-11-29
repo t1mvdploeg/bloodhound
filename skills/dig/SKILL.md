@@ -1,6 +1,6 @@
 ---
-name: research
-description: "Use when the user types /bloodhound:research <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research run."
+name: dig
+description: "Use when the user types /bloodhound:dig <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research run."
 ---
 
 # Research
@@ -15,7 +15,7 @@ You are the alpha of a research run. The run mechanics are those of the `bloodho
 
 Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle:
 - the main question, in one sentence;
-- the domains: one pack per domain (a topic area, such as "hosted services" or "self-hosted tools"), at most 3 at once;
+- the domains: one pack per domain (a topic area, such as "hosted services" or "self-hosted tools"), at most `maxPack` at once;
 - the scope: period, region, language, what counts as an item;
 - the fields every item needs, per domain (for example price, license, last release). Each field must be answerable with a source;
 - what to leave out;
@@ -26,18 +26,18 @@ Name a topic slug (for example `open-source-issue-trackers`). Reports go to `doc
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs x pups, models per role, roughly how many hours) and where it can stop. Caps: 3 packs at once, 4 pups per pack, 2 review rounds per pack. If the question needs more, ask the user first.
+Before starting, say in one line how heavy the run is (packs x pups, models per role, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 2 review rounds per pack. If the question needs more, ask the user first.
 
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open.
-2. Per domain, register the pack: `add_pack({ name: <domain>, kind: 'research', cwd: <project root>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
+2. Per domain, register the pack right before you start it (open packs count toward `maxPack`; keep the other domains in your own list): `add_pack({ name: <domain>, kind: 'research', cwd: <project root>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/research-brief.md` to a file in the run folder, `briefs/<domain>.md`. Its FIRST line must be exactly `bloodhound pack <domain> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
 4. From the project root (one command per call), start the pack with the file's content. Bash: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 
-The pack starts up to 4 pups (Sonnet 5.5) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files (plus a handover file at its context limit): `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
+The pack starts up to `maxPups` pups (Sonnet 5.5) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files (plus a handover file at its context limit): `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
 
 ## Review
 

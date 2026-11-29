@@ -55,6 +55,8 @@ Start one pup (Opus 5.5) per finding, and give it only this prompt:
 Do not add your evidence or reasoning. Set `confirmed` to true only when the pup says it holds; put what it saw in `confirmNote`. A finding the pup refutes: set `confirmed` to false and keep its note (the alpha lists it as rejected). Do not argue with the pup; if you think it is wrong, say so in the report.
 
 ## Waiting
+If a pup start is refused for maxPups, wait until one finishes, then start the next; you still owe every pup the brief asks for.
+
 Never `sleep` to wait: pups report back and you are woken when they end. Questions go to `ask_alpha`, never to the user. Do not stop to ask whether to go on.
 
 ## Limits

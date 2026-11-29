@@ -1,10 +1,10 @@
 import type { Register } from 'claude-code'
 import { goodSegment } from './check'
 import { LIMITS } from './types'
-import type { AlphaFile, PackFile } from './types'
+import type { AlphaFile, Limits, PackFile, RunFile } from './types'
 import { alphaAlive, needsHandover, summaryLine, usageAction } from './rules'
 import { howls, startable } from './heartbeat'
-import { appendLog, currentRun, slug, safeId, SAFE_CWD, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
+import { appendLog, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
 import { getRole, setRole } from './role'
 import { openPanes } from './panes'
 import { stop } from './commands'
@@ -158,17 +158,21 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
   const goal = String(e.goal ?? '')
   const id = `${iso.slice(0, 10).replace(/-/g, '')}-${iso.slice(11, 13)}${iso.slice(14, 16)}-${slug(goal, 24) || 'run'}` // minute in the id: the same goal later is a new run folder
   const dir = await runDir($, id)
-  // Only known keys with finite numbers: a bad value would turn a guard into NaN and switch it off.
-  const given = e.limits && typeof e.limits === 'object' ? Object.entries(e.limits).filter(([k, v]) => k in LIMITS && Number.isFinite(v)) : []
-  const limits = given.length ? Object.fromEntries(given) : null
-  await writeJson($, `${dir}/run.json`, { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], ...(limits ? { limits } : {}) })
+  // Precedence: defaults < kennel < e.limits; maxPack and maxPups from the kennel are a ceiling e.limits can lower, not raise.
+  const k = await readKennel($)
+  const given = cleanLimits(e.limits)
+  const limits: Partial<Limits> = { ...k.limits, ...given }
+  for (const key of ['maxPack', 'maxPups'] as const) if (given[key] != null) limits[key] = Math.min(given[key]!, k.limits[key] ?? LIMITS[key])
+  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy }
+  await writeJson($, `${dir}/run.json`, run)
   await appendLog($, id, `${iso} run started: ${goal}`)
   await setCurrentRun($, id)
   await writeAlpha($, id, { ...EMPTY, sessionName: await $.session.id(), heartbeat: iso })
   await setRole($, { role: 'alpha', run: id, name: null })
   startTimer($)
   await openPanes($)
-  return { result: `Run ${id} started. Folder: ${dir}` }
+  return { result: `Run ${id} started. Folder: ${dir}
+${capsLine(run)}` }
 }
 
 export async function onResume($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
@@ -200,14 +204,17 @@ export async function onResume($: Dollar, e: any): Promise<{ result: string; den
     await $.fs.write(`${await runDir($, id)}/handover-${new Date(await $.clock.now()).toISOString().replace(/[:.]/g, '-')}.md`, handover)
     await $.fs.write(hp, '')
   }
-  return { result: `${handover}\n${summaryLine(await listPacks($, id), await readAlpha($, id))}`.trim() }
+  const out = `${handover}
+${summaryLine(await listPacks($, id), await readAlpha($, id))}`.trim()
+  return { result: `${out}
+${capsLine(run)}` }
 }
 
 // Called from the one session.start hook in register.tsx.
 export async function alphaStart($: Dollar): Promise<void> {
   // Tools in every session, behind ToolSearch (a plain session becomes the alpha by finding start_run); the alpha itself has them in its tool list.
   const isDeferred = !(await alphaRun($))
-  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional overrides of the defaults, e.g. { packHandoverAt, silentMin, maxRejections, handoverAt }.' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
+  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
   await $.tool.register({ name: 'resume_run', description: 'Resume an existing bloodhound run as its alpha session.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, isDeferred })
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
@@ -246,6 +253,13 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   // A check pack whose project HEAD moved is registered again (new headAtStart) until it is approved.
   const again = old?.kind === 'check' && e.kind === 'check' && old.status !== 'approved'
   if (old && !again) return { deny: `bloodhound: pack ${name} is already registered.` }
+  // Open = not approved, ticked within aliveMs (a dead or never-started pack stops counting), and not planned behind an unapproved dependency. Re-registering a check pack is no new pack.
+  if (!old) {
+    const packs = await listPacks($, run), l = limitsFor(await readRun($, run)), now = await $.clock.now()
+    const open = packs.filter((p) => p.status !== 'approved' && now - Date.parse(p.updatedAt) <= l.aliveMs
+      && !(p.status === 'planned' && p.dependsOn.some((d) => packs.find((x) => x.name === d)?.status !== 'approved'))).length
+    if (open >= l.maxPack) return { deny: `bloodhound: maxPack ${l.maxPack} reached (${open} open). Wait until one is approved or stops; a new cap from /bloodhound:kennel applies to the next run.` }
+  }
   const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
   if (e.kind === 'check' && !headAtStart) return { deny: `bloodhound: a check pack needs a git project; could not read HEAD in ${e.cwd}.` }
   const fresh = newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, evidence: e.evidence ?? null, headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })

@@ -1,6 +1,6 @@
 ---
-name: audit
-description: "Use when the user types /bloodhound:audit [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit run."
+name: sniff
+description: "Use when the user types /bloodhound:sniff [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit run."
 ---
 
 # Audit
@@ -34,14 +34,14 @@ Name a topic slug (for example `feat-login-2026-11`). Reports go to `docs/audit/
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: 3 packs at once, 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
+Before starting, say in one line how heavy the run is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
 
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: the scope is covered per angle, every finding has a scenario and a confirmation, no finding rests on the finder's word alone.
-2. Per angle, register the pack: `add_pack({ name: <angle>, kind: 'check', cwd: <project root>, report: 'docs/audit/<topic>/<angle>.md', model })`. Names are letters, digits, `_` and `-`. A check pack may only write in its report folder and may not commit. The report must sit in a folder of its own (not the project root, `.git` or `.claude`).
+2. Per angle, register the pack right before you start it (open packs count toward `maxPack`; keep the other angles in your own list): `add_pack({ name: <angle>, kind: 'check', cwd: <project root>, report: 'docs/audit/<topic>/<angle>.md', model })`. Names are letters, digits, `_` and `-`. A check pack may only write in its report folder and may not commit. The report must sit in a folder of its own (not the project root, `.git` or `.claude`).
 3. Write the brief per `references/check-brief.md` to a file in the run folder, `briefs/<angle>.md`. Its FIRST line must be exactly `bloodhound pack <angle> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
-4. From the project root (one command per call), start the pack with the file's content, at most 3 at once. Bash: `claude --bg --name bh-<angle> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<angle> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+4. From the project root (one command per call), start the pack with the file's content, at most `maxPack` at once. Bash: `claude --bg --name bh-<angle> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<angle> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 

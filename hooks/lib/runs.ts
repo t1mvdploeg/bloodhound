@@ -65,7 +65,31 @@ export async function appendLog($: Dollar, id: string, line: string): Promise<vo
 
 export async function readVerdict($: Dollar, id: string, pack: string) { return readJson<Verdict>($, `${await runDir($, id)}/verdicts/${safeId(pack, 'pack name')}.json`) }
 export async function writeVerdict($: Dollar, id: string, v: Verdict) { return writeJson($, `${await runDir($, id)}/verdicts/${safeId(v.pack, 'pack name')}.json`, v) }
-export const limitsFor = (run: RunFile | null): Limits => ({ ...LIMITS, ...run?.limits })
+
+export const BOUNDS: Record<keyof Limits | 'maxHeavy', [number, number]> = {
+  maxPack: [1, 12], maxPups: [1, 16], maxHeavy: [1, 12], noNewAt: [10, 100], pause5hAt: [10, 100], pauseWeekAt: [10, 100], handoverAt: [20, 100], packHandoverAt: [20, 100],
+  aliveMs: [90_000, 3_600_000], silentMin: [1, 1440], maxBlocks: [1, 100], maxTotalBlocks: [1, 100], maxRejections: [1, 100],
+}
+// Counts are whole numbers; the percentages and aliveMs may be fractions.
+const COUNTS = ['maxPack', 'maxPups', 'maxHeavy', 'maxBlocks', 'maxTotalBlocks', 'maxRejections', 'silentMin']
+const inBounds = (k: keyof typeof BOUNDS, v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= BOUNDS[k][0] && v <= BOUNDS[k][1] && (!COUNTS.includes(k) || Number.isInteger(v))
+// Only known keys with finite in-bound numbers: a bad value would turn a guard into NaN and switch it off.
+export function cleanLimits(raw: unknown): Partial<Limits> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return Object.fromEntries(Object.entries(raw).filter(([k, v]) => k in LIMITS && inBounds(k as keyof Limits, v)))
+}
+// A bad run.json value (null, NaN) must never switch a guard off.
+export const limitsFor = (run: RunFile | null): Limits => ({ ...LIMITS, ...cleanLimits(run?.limits) })
+export async function readKennel($: Dollar): Promise<{ limits: Partial<Limits>; maxHeavy: number }> {
+  try {
+    const j = JSON.parse((await $.fs.read(`${await root($)}/kennel.json`)).replace(/^﻿/, ''))
+    return { limits: cleanLimits(j?.limits), maxHeavy: inBounds('maxHeavy', j?.maxHeavy) ? j.maxHeavy : 2 }
+  } catch { return { limits: {}, maxHeavy: 2 } }
+}
+export function capsLine(run: RunFile): string {
+  const l = limitsFor(run)
+  return `Caps: maxPack ${l.maxPack}, maxPups ${l.maxPups}, maxHeavy ${run.maxHeavy ?? 2}.`
+}
 
 export const newPack = (name: string, extra: Partial<PackFile> = {}): PackFile => ({
   name, sessionId: null, branch: null, worktree: null, status: 'working', contextPct: null, lastStep: '', question: null,

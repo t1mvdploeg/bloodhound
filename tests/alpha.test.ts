@@ -647,3 +647,80 @@ test('log: verdicts and alpha messages, without the message text', async () => {
   await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n' })
   expect(s.files[`${DIR}/log.md`]).toContain(`${iso} verdict a: rejected (round 2)\n`)
 })
+
+const KENNEL = `${ROOT}/kennel.json`
+const runOf = (s: ReturnType<typeof setup>, r: { result?: string }) => JSON.parse(s.files[`${ROOT}/runs/${(r.result as string).split(' ')[1]}/run.json`] as string)
+const kennel = (limits: object) => ({ [KENNEL]: JSON.stringify({ limits }) })
+
+test('start_run puts kennel limits in run.json', async () => {
+  const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
+  const r = await onStart(s.$, { goal: 'g' })
+  expect(runOf(s, r)).toMatchObject({ limits: { maxPack: 6 }, maxHeavy: 2 })
+  expect(r.result).toContain('Caps: maxPack 6, maxPups 4, maxHeavy 2.')
+})
+
+test('kennel caps are a ceiling for e.limits', async () => {
+  const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
+  expect(runOf(s, await onStart(s.$, { goal: 'g', limits: { maxPack: 50, maxPups: 2 } })).limits).toMatchObject({ maxPack: 6, maxPups: 2 })
+  const t = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
+  expect(runOf(t, await onStart(t.$, { goal: 'g', limits: { maxPack: 2 } })).limits.maxPack).toBe(2)
+  const n = setup({ alpha: null, role: false })
+  expect(runOf(n, await onStart(n.$, { goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(3)
+})
+
+test('e.limits other keys still override kennel', async () => {
+  const a = setup({ alpha: null, role: false, files: kennel({ silentMin: 20 }) })
+  expect(runOf(a, await onStart(a.$, { goal: 'g', limits: { silentMin: 45 } })).limits.silentMin).toBe(45)
+  const b = setup({ alpha: null, role: false, files: kennel({ silentMin: 20 }) })
+  expect(runOf(b, await onStart(b.$, { goal: 'g', limits: { silentMin: 5000 } })).limits.silentMin).toBe(20)
+})
+
+test('resume_run reports caps and ignores a changed kennel', async () => {
+  const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
+  const r = await onStart(s.$, { goal: 'g' })
+  const id = (r.result as string).split(' ')[1]
+  s.files[KENNEL] = JSON.stringify({ limits: { maxPack: 2 } })
+  s.files[`${ROOT}/runs/${id}/handover.md`] = 'H' // lets this session take over the live alpha
+  const rr = await onResume(s.$, { id })
+  expect(rr.result).toContain('Caps: maxPack 6')
+  expect(JSON.parse(s.files[`${ROOT}/runs/${id}/run.json`] as string).limits.maxPack).toBe(6)
+})
+
+test('add_pack refuses above maxPack; approved packs do not count', async () => {
+  const files = { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxPack: 2 } }) }
+  const s = setup({ files, packs: { a: { status: 'working' }, b: { status: 'planned' } } })
+  expect((await onAddPack(s.$, { name: 'c', kind: 'build', cwd: WT('c') })).deny).toBe('bloodhound: maxPack 2 reached (2 open). Wait until one is approved or stops; a new cap from /bloodhound:kennel applies to the next run.')
+  const t = setup({ files, packs: { a: { status: 'approved' }, b: { status: 'working' } } })
+  expect((await onAddPack(t.$, { name: 'c', kind: 'build', cwd: WT('c') })).result).toBe('Pack c registered.')
+})
+
+const openCase = (maxPack: number, packs: Record<string, any>) => setup({ files: { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxPack } }) }, packs: Object.fromEntries(Object.entries(packs).map(([n, p]) => [n, { updatedAt: new Date(NOW - 30_000).toISOString(), ...p }])) })
+const addC = (s: ReturnType<typeof setup>) => onAddPack(s.$, { name: 'c', kind: 'build', cwd: WT('c') })
+
+test('add_pack: a live pack counts, even with userStop or a rejection', async () => {
+  expect((await addC(openCase(1, { a: { status: 'working', userStop: true } }))).deny).toContain('maxPack 1 reached (1 open)')
+  expect((await addC(openCase(1, { a: { status: 'rejected', rejections: 1 } }))).deny).toContain('maxPack 1 reached (1 open)')
+})
+
+test('add_pack: a pack dead for aliveMs does not count', async () => {
+  const s = openCase(1, { a: { status: 'working', updatedAt: new Date(NOW - 200_000).toISOString() } })
+  expect((await addC(s)).result).toBe('Pack c registered.')
+})
+
+test('add_pack: a planned pack waiting on an unapproved dependency does not count', async () => {
+  expect((await addC(openCase(1, { a: { status: 'working' }, b: { status: 'planned', dependsOn: ['a'] } }))).deny).toContain('(1 open)')
+  expect((await addC(openCase(2, { a: { status: 'working' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered.')
+  expect((await addC(openCase(2, { a: { status: 'approved' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered.') // dependency done: b counts again
+  expect((await addC(openCase(1, { a: { status: 'approved' }, b: { status: 'planned', dependsOn: ['a'] } }))).deny).toContain('(1 open)')
+})
+
+test('start_run: an in-bounds raise is capped by the kennel', async () => {
+  const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
+  expect(runOf(s, await onStart(s.$, { goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(6)
+})
+
+test('re-registering a check pack is allowed at the cap', async () => {
+  const files = { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxPack: 1 } }), '/p/.git/HEAD': SHA }
+  const s = setup({ files, packs: { k: { status: 'working', kind: 'check' } } })
+  expect((await onAddPack(s.$, { name: 'k', kind: 'check', cwd: '/p', report: 'docs/a/k.md' })).result).toBe('Pack k re-registered.')
+})

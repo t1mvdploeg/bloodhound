@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug } from '../hooks/lib/runs'
+import { readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
 import { getRole, setRole } from '../hooks/lib/role'
 import { LIMITS } from '../hooks/lib/types'
 
@@ -92,4 +92,38 @@ test('slug: lowercase words, cut at max without a trailing dash', () => {
   expect(slug('Build the Thing, now!', 40)).toBe('build-the-thing-now')
   expect(slug('abc def', 4)).toBe('abc')
   expect(slug('!!!', 24)).toBe('')
+})
+
+test('cleanLimits keeps known in-bound numbers', () => {
+  expect(cleanLimits({ maxPack: 6, maxPups: 8 })).toEqual({ maxPack: 6, maxPups: 8 })
+})
+
+test('cleanLimits drops bad values', () => {
+  expect(cleanLimits({ maxPack: 0, maxPups: 99, silentMin: 'x', foo: 3, noNewAt: NaN })).toEqual({})
+  expect(cleanLimits(null)).toEqual({})
+  expect(cleanLimits([1])).toEqual({})
+})
+
+test('readKennel without file or with broken JSON returns defaults', async () => {
+  expect(await readKennel(fake({}, { USERPROFILE: '/h' }).$)).toEqual({ limits: {}, maxHeavy: 2 })
+  expect(await readKennel(fake({ '/h/.claude/bloodhound/kennel.json': '{kapot' }, { USERPROFILE: '/h' }).$)).toEqual({ limits: {}, maxHeavy: 2 })
+})
+
+test('readKennel strips a BOM', async () => {
+  const files = { '/h/.claude/bloodhound/kennel.json': '﻿{"limits":{"maxPack":5}}' }
+  expect(await readKennel(fake(files, { USERPROFILE: '/h' }).$)).toEqual({ limits: { maxPack: 5 }, maxHeavy: 2 })
+})
+
+test('cleanLimits: counts must be whole, floors hold', () => {
+  expect(cleanLimits({ maxPack: 2.5, aliveMs: 10_000, handoverAt: 10, noNewAt: 5 })).toEqual({})
+  expect(cleanLimits({ aliveMs: 90_000, handoverAt: 20, noNewAt: 10 })).toEqual({ aliveMs: 90_000, handoverAt: 20, noNewAt: 10 })
+})
+
+test('limitsFor drops a bad run.json value instead of switching the guard off', () => {
+  expect(limitsFor({ limits: { maxPups: null, silentMin: 5 } } as any)).toEqual({ ...LIMITS, silentMin: 5 })
+})
+
+test('readKennel reads limits and maxHeavy', async () => {
+  const files = { '/h/.claude/bloodhound/kennel.json': '{"limits":{"maxPack":5},"maxHeavy":3}' }
+  expect(await readKennel(fake(files, { USERPROFILE: '/h' }).$)).toEqual({ limits: { maxPack: 5 }, maxHeavy: 3 })
 })

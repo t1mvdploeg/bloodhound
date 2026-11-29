@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { me, compose, onStop, onProgress, onAsk, onDone, onDoneTool, onCheckpoint, onBaseline, onHandover, onGate, onSpawn, onSubmit, tick, packActivate, adoptWorktree } from '../hooks/lib/pack'
+import { me, compose, onStop, onProgress, onAsk, onDone, onDoneTool, onCheckpoint, onBaseline, onHandover, onGate, onSpawn, onSubmit, tick, packActivate, adoptWorktree, registerPack } from '../hooks/lib/pack'
 import { onVerdict } from '../hooks/lib/alpha'
 import { PACK_RULES, RESEARCH_RULES, CHECK_RULES } from '../hooks/lib/prompts'
 import { GATE_TEXT } from '../hooks/lib/rules'
@@ -550,12 +550,12 @@ test('pups status releases the gate', async () => {
 })
 
 test('run limits reach the pack gate', async () => {
-  const run = { id: 'r1', limits: { maxBlocks: 1, packHandoverAt: 10 } }
+  const run = { id: 'r1', limits: { maxBlocks: 1, packHandoverAt: 20 } }
   const s = setup('pack', { blocksInRow: 1 }, { run })
   expect((await onStop(s.$, {}, pass)).block).toBeUndefined()
   expect(s.pk().status).toBe('stuck')
   expect(s.sent[0]?.text).toContain('blocked 1 times')
-  const t = setup('pack', {}, { run, usage: { context: { window: 1, percent: 10 }, rateLimits: [] } })
+  const t = setup('pack', {}, { run, usage: { context: { window: 1, percent: 20 }, rateLimits: [] } })
   await tick(t.$)
   expect(t.prompts.length).toBe(1)
 })
@@ -688,15 +688,15 @@ test('pause also applies to a pack in pups when the alpha is dead', async () => 
 })
 
 test('liveOwner uses the run limits', async () => {
-  const stale = new Date(Date.now() - 60_000).toISOString()
+  const stale = new Date(Date.now() - 120_000).toISOString()
   const adopt = async (run?: any) => {
     const t = roleful(setup('none', {}, { run }), '/p/.claude/worktrees/bh-x')
     await reg(t, 'x', { sessionId: 'other', updatedAt: stale })
     await adoptWorktree(t.$)
     return t.role()
   }
-  expect(await adopt()).toBeUndefined() // 60 s is inside the default 180 s window
-  expect(await adopt({ id: 'r1', limits: { aliveMs: 30_000 } })).toMatchObject({ role: 'pack', name: 'x' })
+  expect(await adopt()).toBeUndefined() // 120 s is inside the default 180 s window
+  expect(await adopt({ id: 'r1', limits: { aliveMs: 90_000 } })).toMatchObject({ role: 'pack', name: 'x' })
 })
 
 test('tick: usage.at moves only when the numbers change', async () => {
@@ -1066,4 +1066,67 @@ test('log: signed off (only when it signs off), checkpoint, asked the alpha, han
   const h = setup('pack', { status: 'working' })
   await onHandover(h.$, { path: '/x.md' })
   expect(h.files[`${DIR}/log.md`]).toBe(`${ISO} p1 handed over\n`)
+})
+
+test('onSpawn refuses above maxPups in a pack', async () => {
+  const s = setup('pack', {}, { agents: [AGENT('running'), AGENT('waiting')], run: { limits: { maxPups: 2 } } })
+  let called = false
+  const r = await onSpawn(s.$, {}, async () => { called = true; return {} })
+  expect(r.deny).toBe('bloodhound: maxPups 2 reached (2 running). Wait until one finishes, then start the next.')
+  expect(called).toBe(false)
+  expect(s.pk().cost?.pups ?? 0).toBe(0)
+})
+
+test('two pups started in one message: the cap holds and both spawns count', async () => {
+  // Seen live: parallel Agent calls both read the list before either pup had started.
+  const agents: any[] = []
+  const s = setup('pack', {}, { agents, run: { limits: { maxPups: 1 } } })
+  const start = async () => { for (let i = 0; i < 50; i++) await null; agents.push(AGENT('running')); return {} }
+  const [a, b] = await Promise.all([onSpawn(s.$, {}, start), onSpawn(s.$, {}, start)])
+  expect([a.deny, b.deny].filter(Boolean).length).toBe(1)
+  expect(agents.length).toBe(1)
+  expect(s.pk().cost?.pups).toBe(1)
+  agents.length = 0
+  const s2 = setup('pack', {}, { agents, run: { limits: { maxPups: 2 } } })
+  await Promise.all([onSpawn(s2.$, {}, start), onSpawn(s2.$, {}, start)])
+  expect(s2.pk().cost?.pups).toBe(2)
+})
+
+test('onSpawn below the cap spawns and counts', async () => {
+  const s = setup('pack', {}, { agents: [AGENT('running'), AGENT('completed')], run: { limits: { maxPups: 2 } } })
+  await onSpawn(s.$, {}, async () => ({}))
+  expect(s.pk().cost?.pups).toBe(1)
+})
+
+test('onSpawn: a failing cost update never runs next twice', async () => {
+  const s = setup('pack')
+  const write = s.$.fs.write
+  let calls = 0
+  s.$.fs.write = async (p: string, t: string) => { if (p.includes('/pack/')) throw new Error('disk'); return write(p, t) }
+  await onSpawn(s.$, {}, async () => { calls++; return {} })
+  expect(calls).toBe(1)
+})
+
+test('tick: a waiting agent counts as running', async () => {
+  const s = setup('pack', {}, { agents: [AGENT('running'), AGENT('waiting'), AGENT('completed')] })
+  await tick(s.$)
+  expect(s.pk().cost?.running).toBe(2)
+})
+
+test('onSpawn outside a pack is never capped', async () => {
+  const s = setup('none', {}, { agents: [1, 2, 3, 4, 5].map((i) => AGENT('running', `m${i}`)) })
+  expect((await onSpawn(s.$, {}, async () => ({ model: 'x' }))).model).toBe('x')
+})
+
+test('the spawn hook lets a pup start when counting fails', async () => {
+  const s = setup('pack')
+  s.$.agent.list = async () => { throw new Error('boom') }
+  const hooks: any[] = []
+  registerPack(((name: string, ...a: any[]) => { const h: any = { name, fn: a.at(-1), catch: undefined }; h.catch = (c: any) => { h.c = c; return h }; hooks.push(h); return h }) as any)
+  const h = hooks.find((x) => x.name === 'agent.spawn')
+  let calls = 0
+  await h.fn(s.$, {}, async () => { calls++; return {} }) // a failing list lets the pup start
+  expect(calls).toBe(1)
+  expect(s.pk().cost?.pups).toBe(1)
+  expect(await h.c(s.$, { x: 1 }, async (e: any) => e)).toEqual({ x: 1 }) // the .catch handler passes the spawn on
 })
