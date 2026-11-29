@@ -2,6 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { join, done, status, stop, slug } from '../hooks/lib/commands'
 import { newPack } from '../hooks/lib/runs'
 import { onStart, onResume } from '../hooks/lib/alpha'
+import { openPanes } from '../hooks/lib/panes'
 
 // In-memory `$` like pack.test.ts; the join/stop paths also need command-side nouns.
 const ROOT = '/h/.claude/bloodhound'
@@ -18,6 +19,9 @@ const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string;
   const sent: any[] = []
   const registered: string[] = []
   let st: any = o.role
+  let view: any = 'unset'
+  const closed: any[] = []
+  const cancel = { n: 0 }
   const $ = {
     fs: {
       read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] as string },
@@ -25,13 +29,13 @@ const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string;
       list: async (d?: string) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => ({ name: p.slice(p.lastIndexOf('/') + 1) })),
     },
     env: { get: async (n: string) => (n === 'USERPROFILE' ? '/h' : undefined) },
-    state: { get: async () => ({ value: st }), set: async (r: any, v: any) => { if (r.key === 'role') st = v } },
-    clock: { now: async () => NOW, every: () => ({ cancel() {} }) },
+    state: { get: async () => ({ value: st }), set: async (r: any, v: any) => { if (r.key === 'role') st = v; if (r.key === 'view') view = v } },
+    clock: { now: async () => NOW, every: () => ({ cancel() { cancel.n++ } }) },
     tool: { register: async (t: any) => { registered.push(t.name) } },
-    ui: { open: async () => ({}) },
+    ui: { open: async () => ({}), close: async (a: any) => { closed.push(a) } },
     session: { id: async () => 'sid-me', cwd: async () => o.cwd ?? '/w/proj', send: async (a: any) => { sent.push(a) }, usage: async () => ({ rateLimits: [], context: { window: 1 } }) },
   }
-  return { $, files, sent, registered, role: () => st }
+  return { $, files, sent, registered, role: () => st, view: () => view, closed, cancel }
 }
 
 test('join without a run says so', async () => {
@@ -91,6 +95,17 @@ test('stop: only the alpha; packs are told by sessionId, run cleared, role none'
   expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] the run has ended. You are released.' }])
   expect(s.role().role).toBe('none')
   expect(JSON.parse(s.files[`${DIR}/alpha.json`] as string).heartbeat).toBe(new Date(0).toISOString())
+})
+
+test('stop closes the panes and logs the stop', async () => {
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null } })
+  await openPanes(s.$)
+  await stop(s.$)
+  expect(s.view()).toBe(null)
+  expect(s.cancel.n).toBe(1)
+  expect(s.closed).toEqual([{ id: 'bloodhound-alpha' }, { id: 'bloodhound-pack' }])
+  expect(s.files[`${DIR}/log.md`]).toBe(`${new Date(NOW).toISOString()} run stopped
+`)
 })
 
 test('stop lists cleanup', async () => {

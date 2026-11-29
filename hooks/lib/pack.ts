@@ -1,12 +1,13 @@
 import type { Register } from 'claude-code'
 import type { PackFile } from './types'
 import { alphaAlive, isProgress, stopDecision, usageAction } from './rules'
-import { currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, writePack } from './runs'
+import { appendLog, currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, writePack } from './runs'
 import { getRole, setRole } from './role'
-import { PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
+import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
+import { findingGaps, findingsPath, goodBelow, insideDir } from './check'
 
 type On = Parameters<Register>[0]
 // Loose on purpose (like runs.ts): the functions are tested with an in-memory `$`.
@@ -76,7 +77,7 @@ export async function compose($: Dollar, e: any, next: any) {
   const verdict = p?.lastFromAlpha ? `\nLast verdict notes from the alpha: ${esc(p.lastFromAlpha)}\n(run ${m.run}, verdict file ${await runDir($, m.run)}/verdicts/${m.name}.json)` : ''
   // The submitted notice waits for the turn to end; this line also reaches a pack that works in one long turn.
   const handover = p?.notified?.handover && HANDOVER_FROM.includes(p.status) ? `\nYour context is filling up. Now, before anything else, write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` : ''
-  const text = (p?.kind === 'research' ? RESEARCH_RULES : PACK_RULES) + verdict + message + (paused ? `\n${PAUSE_LINE}` : '') + handover
+  const text = (p?.kind === 'research' ? RESEARCH_RULES : p?.kind === 'check' ? CHECK_RULES : PACK_RULES) + verdict + message + (paused ? `\n${PAUSE_LINE}` : '') + handover
   return { ...r, sections: [...r.sections, { id: 'bloodhound:pack-rules', text, scope: 'session' }] }
 }
 
@@ -118,7 +119,7 @@ export async function onProgress($: Dollar, e: any, next: any) {
   if (!m) return r
   // Any commit-capable command reopens a reviewed pack: neither its output nor its exit status proves no commit was made.
   const cmd = String(e.command ?? '')
-  const committed = ['Bash', 'PowerShell'].includes(e.tool) && NEW_COMMIT.test(cmd)
+  const committed = ['Bash', 'PowerShell', 'Monitor'].includes(e.tool) && NEW_COMMIT.test(cmd)
   const p = await readPack($, m.run, m.name)
   const was = p?.status
   // The text check misses a commit made any other way (alias, script, editor): the worktree HEAD must still be the reviewed commit.
@@ -130,11 +131,18 @@ export async function onProgress($: Dollar, e: any, next: any) {
   return r
 }
 
+// A run event in log.md: `<ISO time> <event>`. Text is escaped, on one line, cut at 120; a failing write never fails the tool.
+const oneLine = (t: string): string => esc(t).split(String.fromCharCode(10)).join(' ').slice(0, 120)
+async function logEvent($: Dollar, m: Me, event: string): Promise<void> {
+  await appendLog($, m.run, `${new Date(await $.clock.now()).toISOString()} ${m.name} ${event}`).catch(() => {})
+}
+
 export async function onAsk($: Dollar, e: any) {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const question = String(e.question ?? '')
   await update($, m, () => ({ status: 'waiting', question }))
+  await logEvent($, m, 'asked the alpha')
   await tell($, m, `[bloodhound] question from ${m.name}: ${esc(question)}`)
   return { result: 'Sent to the alpha. Stop here; the answer will wake you.' }
 }
@@ -153,11 +161,64 @@ async function researchGaps($: Dollar, p: PackFile): Promise<string[]> {
     ? [...gaps, `this session runs in ${here}, but the report belongs in ${norm(`${root}/${p.report}`)}`] : gaps
 }
 
+// What is missing from the test result a build pack gives with `done`. [] when the pack has no verify command.
+export function testGaps(p: PackFile, tests: unknown, commit: string | null): string[] {
+  if (!p.verify) return []
+  const t = tests as { command?: unknown; commit?: unknown; passed?: unknown } | null | undefined
+  if (!t || typeof t !== 'object') return ['tests missing: run ' + p.verify + ' and pass the result in tests']
+  const gaps: string[] = []
+  if (t.command !== p.verify) gaps.push(`tests.command is not ${p.verify}`)
+  const tc = typeof t.commit === 'string' ? t.commit : ''
+  if (!isFullHash(tc) || !commit || tc.toLowerCase() !== commit.toLowerCase()) gaps.push('tests.commit is not the signed commit (full hash)')
+  if (t.passed !== true) gaps.push('tests did not pass')
+  return gaps
+}
+
+// A pack with evidence 'screens' must name existing screenshot files. Paths are relative to the pack's cwd.
+export async function screenGaps($: Dollar, p: PackFile, screens: unknown): Promise<string[]> {
+  if (p.evidence !== 'screens') return []
+  const list = Array.isArray(screens) ? screens.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []
+  if (!list.length) return ['no screenshots']
+  const norm = (s: string) => s.split(String.fromCharCode(92)).join('/').replace(/\/+/g, '/')
+  const root = norm(p.cwd ?? String(await $.session.cwd()))
+  const gaps: string[] = []
+  for (const f of list) {
+    const n = norm(f)
+    const abs = /^([a-z]:)?\//i.test(n) ? n : `${root.replace(/\/$/, '')}/${n}`
+    // stat, not read: a read rejects files over 4 MiB.
+    const ok = await $.fs.stat(abs).then((t: any) => t.kind === 'file' && t.size > 0, () => false)
+    if (!ok) gaps.push(`screenshot not found: ${f}`)
+  }
+  return gaps
+}
+
+// A check pack is done when its findings file has no gaps, each finding had its own pup, and the project did not move under it.
+async function checkGaps($: Dollar, p: PackFile): Promise<{ gaps: string[]; evidence: string[] }> {
+  const path = `${String(p.cwd ?? '')}/${findingsPath(String(p.report ?? ''))}`.split(String.fromCharCode(92)).join('/')
+  const raw = await $.fs.read(path).catch(() => null)
+  const gaps = findingGaps(raw, path, { screens: p.evidence === 'screens' })
+  const items: any[] = (() => { try { const i = JSON.parse((raw ?? '').replace(/^\uFEFF/, '')).items; return Array.isArray(i) ? i : [] } catch { return [] } })()
+  const pups = (p.cost?.pups ?? 0) - (p.pupsAtStart ?? 0) // only pups started since the (re-)registration count
+  if (pups < items.length) gaps.push(`confirm each finding with its own pup (${items.length} finding${items.length === 1 ? '' : 's'}, ${pups} pup${pups === 1 ? '' : 's'})`)
+  if (p.headAtStart) {
+    const head = p.cwd ? await worktreeHead($, p.cwd) : null
+    if (!head) gaps.push('could not read the project HEAD')
+    else if (head !== p.headAtStart.toLowerCase()) gaps.push(`the project moved from ${p.headAtStart} to ${head} during the check. Ask the alpha to register this pack again.`)
+  }
+  return { gaps, evidence: items.map((i) => i?.evidence).filter((x) => typeof x === 'string') }
+}
+
 export async function onDone($: Dollar, e: any) {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const p = await readPack($, m.run, m.name)
+  // One list of gaps; later checks append here.
   const gaps = p?.kind === 'research' ? await researchGaps($, p) : []
+  if (p?.kind === 'build') gaps.push(...testGaps(p, e.tests, e.commit ? String(e.commit) : null))
+  const found = p?.kind === 'check' ? await checkGaps($, p) : null
+  if (found) gaps.push(...found.gaps)
+  // A check pack with no findings has no screenshots to show.
+  if (p && !(found && !found.evidence.length)) gaps.push(...(await screenGaps($, p, found ? found.evidence : e.screens)))
   if (gaps.length) {
     const lines = [...gaps.slice(0, 20), ...(gaps.length > 20 ? [`and ${gaps.length - 20} more`] : [])]
     return { deny: `bloodhound: not done, gaps:\n${lines.map((g) => `- ${g}`).join('\n')}` }
@@ -169,6 +230,7 @@ export async function onDone($: Dollar, e: any) {
   }
   if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
   await update($, m, () => ({ status: 'review', blocksInRow: 0, question: null, signedCommit: e.commit ? String(e.commit) : null }))
+  await logEvent($, m, `signed off (commit ${e.commit ? oneLine(String(e.commit)) : 'none'})`)
   await tellSignOff($, m, p, e)
   return { result: 'Signed off. Stop here; the alpha will review.' }
 }
@@ -195,6 +257,7 @@ export async function onCheckpoint($: Dollar, e: any): Res {
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   if (await lacksCommit($, e)) return NEEDS_COMMIT
   if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
+  await logEvent($, m, `checkpoint: ${oneLine(String(e.piece ?? ''))}`)
   await tell($, m, `[bloodhound] checkpoint from ${m.name}: ${esc(e.piece)}\nCommit: ${esc(e.commit ?? '-')}\nEvidence: ${esc(e.evidence)}`)
   return { result: 'Checkpoint sent. Keep working; the alpha answers with a short verdict.' }
 }
@@ -215,6 +278,7 @@ export async function onHandover($: Dollar, e: any): Res {
   // The old session lets go at once: no pack tools, no verdicts to it, and the fresh session can claim the pack.
   await update($, m, () => ({ status: 'handover', sessionId: null }))
   await setRole($, { role: 'retired', run: null, name: null })
+  await logEvent($, m, 'handed over')
   await tell($, m, `[bloodhound] ${m.name} handed over: start a fresh pack in ${esc(p?.cwd ?? '-')} with ${esc(e.path)}`)
   return { result: 'Handed over. Stop here; a fresh session continues from your handover file.' }
 }
@@ -228,11 +292,26 @@ export async function onSpawn($: Dollar, e: any, next: any) {
   return r
 }
 
-// Research packs are never gated; a build pack may not change files before it recorded the test baseline.
+// Research packs are never gated; a build pack may not change files before it recorded the test baseline; a check pack writes only its report folder and may not commit.
 export async function onGate($: Dollar, e: any, next: any) {
-  const m = ['Edit', 'Write', 'NotebookEdit'].includes(e.tool) ? await me($) : null
+  const isWrite = ['Edit', 'Write', 'NotebookEdit'].includes(e.tool)
+  const m = isWrite || ['Bash', 'PowerShell', 'Monitor'].includes(e.tool) ? await me($) : null
   const p = m && (await readPack($, m.run, m.name))
-  return p && p.kind === 'build' && !p.baseline ? { deny: 'bloodhound: record the test baseline first with the baseline tool.' } : next(e)
+  if (p?.kind === 'check') {
+    if (!isWrite) return NEW_COMMIT.test(String(e.command ?? '')) ? { deny: 'bloodhound: a check pack does not commit' } : next(e)
+    const flat = (t: string) => t.split(String.fromCharCode(92)).join('/')
+    const cwd = flat(String(p.cwd ?? '')), report = flat(String(p.report ?? ''))
+    // UNC and drive-relative paths are never ours; a rooted path without a drive lands on the cwd's drive.
+    const n = flat(String(e.file_path ?? e.notebook_path ?? ''))
+    const abs = !n || n.startsWith('//') || /^[A-Za-z]:(?!\/)/.test(n) ? null : /^[A-Za-z]:\//.test(n) ? n : n.startsWith('/') ? (/^[A-Za-z]:/.exec(cwd)?.[0] ?? '') + n : `${cwd}/${n}`
+    // The report must sit in a folder of its own, inside the project: the project root is never open.
+    const folder = report.includes('/') ? `${cwd}/${report.replace(/\/[^/]*$/, '')}` : ''
+    const handover = `${await runDir($, m!.run)}/pack/${m!.name}-handover.md`
+    const ok = abs && cwd && folder && !n.split('/').includes('..') && insideDir(abs, folder) && insideDir(folder, cwd) && goodBelow(abs, cwd)
+    return ok || (abs && flat(abs) === handover)
+      ? next(e) : { deny: 'bloodhound: a check pack only writes its report folder' }
+  }
+  return isWrite && p && p.kind === 'build' && !p.baseline ? { deny: 'bloodhound: record the test baseline first with the baseline tool.' } : next(e)
 }
 
 // Only the user's own input is forwarded; the alpha and plugins never are (no echo loop).
@@ -341,7 +420,7 @@ async function adoptBrief($: Dollar, text: string): Promise<Me | null> {
   const [, name, run] = MARKER.exec(text) ?? []
   if (!name || !run || run !== (await currentRun($))) return null
   const p = await readPack($, run, name)
-  if (p?.kind !== 'research' || (await liveOwner($, p, run))) return null
+  if ((p?.kind !== 'research' && p?.kind !== 'check') || (await liveOwner($, p, run))) return null
   await claim($, run, p)
   await packActivate($)
   await openPanes($)
@@ -354,7 +433,7 @@ export async function packActivate($: Dollar): Promise<void> {
   const m = await me($)
   if (!m) return
   await $.tool.register({ name: 'ask_alpha', description: 'Ask the alpha session a question, then stop and wait for the answer.', inputSchema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] }, isDeferred: false })
-  await $.tool.register({ name: 'done', description: 'Sign off your work for review by the alpha. A build pack passes the commit it signs off.', inputSchema: { type: 'object', properties: { summary: { type: 'string' }, evidence: { type: 'string' }, commit: { type: 'string' } }, required: ['summary', 'evidence'] }, isDeferred: false })
+  await $.tool.register({ name: 'done', description: 'Sign off your work for review by the alpha. A build pack passes the commit it signs off.', inputSchema: { type: 'object', properties: { summary: { type: 'string' }, evidence: { type: 'string' }, commit: { type: 'string' }, screens: { type: 'array', items: { type: 'string' }, description: 'Screenshot paths, when the pack needs them as evidence.' }, tests: { type: 'object', description: 'Your own test run of the verify command, when the pack has one.', properties: { command: { type: 'string' }, commit: { type: 'string' }, passed: { type: 'boolean' }, summary: { type: 'string' } }, required: ['command', 'commit', 'passed', 'summary'] } }, required: ['summary', 'evidence'] }, isDeferred: false })
   await $.tool.register({ name: 'checkpoint', description: 'Report a finished piece of the brief for a short check by the alpha, then keep working.', inputSchema: { type: 'object', properties: { piece: { type: 'string' }, commit: { type: 'string' }, evidence: { type: 'string' } }, required: ['piece', 'evidence'] }, isDeferred: false })
   await $.tool.register({ name: 'baseline', description: 'Record the test baseline of a build pack before you change any file: the command you ran and a one-line summary of the result.', inputSchema: { type: 'object', properties: { command: { type: 'string' }, summary: { type: 'string' } }, required: ['command', 'summary'] }, isDeferred: false })
   await $.tool.register({ name: 'handover', description: 'After you wrote the handover file the alpha asked for: pass its path. A fresh session takes over.', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }, isDeferred: false })

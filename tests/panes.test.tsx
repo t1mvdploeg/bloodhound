@@ -61,6 +61,14 @@ test('alpha pane: 1 pup, 2 pups', () => {
   expect(d(2)).toBe('    2 pups · haiku')
 })
 
+test("pane shows a pack's model", () => {
+  const l = plain(alphaLines(v({ packs: [pk('a', { model: 'opus' }), pk('b', { status: 'working', model: 'claude-sonnet-5-5-20260101' }), pk('c')] }), t0, 40))
+  expect(find(l, /opus/)).toBe('    opus')
+  expect(find(l, /sonnet/)).toBe('    sonnet')
+  expect(l.filter((x) => /opus|sonnet/.test(x)).length).toBe(2)
+  expect(Math.max(...l.map((x) => x.length))).toBeLessThanOrEqual(40)
+})
+
 test('status words, with the rejection reason kept for /bloodhound-status', () => {
   expect(['review', 'stuck', 'paused'].map((s) => statusWord(pk('x', { status: s })))).toEqual(['in review', 'stuck', 'paused'])
   expect(statusWord(pk('x', { status: 'rejected', lastFromAlpha: '2 tests red' }))).toBe('rejected: 2 tests red')

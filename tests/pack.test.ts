@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { me, compose, onStop, onProgress, onAsk, onDone, onDoneTool, onCheckpoint, onBaseline, onHandover, onGate, onSpawn, onSubmit, tick, packActivate, adoptWorktree } from '../hooks/lib/pack'
 import { onVerdict } from '../hooks/lib/alpha'
-import { PACK_RULES, RESEARCH_RULES } from '../hooks/lib/prompts'
+import { PACK_RULES, RESEARCH_RULES, CHECK_RULES } from '../hooks/lib/prompts'
 import { GATE_TEXT } from '../hooks/lib/rules'
 import { newPack } from '../hooks/lib/runs'
 import type { PackFile } from '../hooks/lib/types'
@@ -24,6 +24,7 @@ const setup = (role: 'pack' | 'none' = 'pack', pack: Partial<PackFile> = {}, opt
       read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] as string },
       write: async (p: string, t: string) => { files[p] = t },
       list: async () => [],
+      stat: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return { kind: 'file', size: (files[p] as string).length } },
     },
     env: { get: async (n: string) => env[n] },
     state: { get: async () => ({ value: undefined }), set: async () => {} },
@@ -34,7 +35,7 @@ const setup = (role: 'pack' | 'none' = 'pack', pack: Partial<PackFile> = {}, opt
     session: { id: async () => 'sid-p1', cwd: async () => opts.cwd ?? '/proj', send: async (a: { to: string; text: string }) => { sent.push(a) }, usage: async () => opts.usage ?? { rateLimits: [], context: { window: 1 } } },
   }
   const pk = (): PackFile => JSON.parse(files[`${DIR}/pack/p1.json`] as string)
-  return { $, sent, pk, registered, prompts }
+  return { $, sent, pk, registered, prompts, files }
 }
 const pass = async (e: any) => e
 
@@ -849,4 +850,183 @@ test('a real commit whose message reads like a no-op still reopens the pack', as
   const s = setup('pack', { status: 'approved', pinned: SHA })
   await onProgress(s.$, { tool: 'Bash', command: 'git commit -am "nothing to commit"' }, async () => ({ text: '[main def5678] nothing to commit\n 1 file changed' }))
   expect(s.pk().status).toBe('working')
+})
+
+test('done with verify: refused without tests, wrong command, other commit, not passed', async () => {
+  const s = setup('pack', { verify: 'npm test' })
+  const good = { command: 'npm test', commit: SHA, passed: true, summary: 'ok' }
+  const call = (tests?: any) => onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, tests })
+  expect((await call()).deny).toContain('tests missing')
+  expect((await call({ ...good, command: 'npm run lint' })).deny).toContain('tests.command is not npm test')
+  expect((await call({ ...good, commit: 'f'.repeat(40) })).deny).toContain('tests.commit is not the signed commit')
+  expect((await call({ ...good, passed: false })).deny).toContain('tests did not pass')
+  expect((await call()).deny).toContain('not done, gaps:')
+  expect(s.pk().status).toBe('working')
+  expect((await call({ ...good, commit: SHA.toUpperCase() })).result).toContain('Signed off')
+})
+
+test('done with verify: a short tests.commit is refused', async () => {
+  const s = setup('pack', { verify: 'npm test' })
+  const r = await onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, tests: { command: 'npm test', commit: SHA.slice(0, 7), passed: true, summary: 'ok' } })
+  expect(r.deny).toContain('tests.commit')
+})
+
+test('done with evidence screens: refused without screens and for a missing file', async () => {
+  const s = setup('pack', { evidence: 'screens', cwd: '/w' })
+  const call = (screens?: any) => onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, screens })
+  expect((await call()).deny).toBe('bloodhound: not done, gaps:\n- no screenshots')
+  expect((await call(['shots/a.png'])).deny).toBe('bloodhound: not done, gaps:\n- screenshot not found: shots/a.png')
+  s.files['/w/shots/a.png'] = 'x'
+  expect((await call(['shots\\a.png'])).result).toContain('Signed off')
+})
+
+test('screens gate uses stat: a big file passes, an empty or missing one does not (I2)', async () => {
+  const s = setup('pack', { evidence: 'screens', cwd: '/w' })
+  const sizes: Record<string, any> = { '/w/big.png': { kind: 'file', size: 6e6 }, '/w/empty.png': { kind: 'file', size: 0 }, '/w/dir': { kind: 'dir', size: 0 } }
+  const $: any = { ...s.$, fs: { ...s.$.fs, stat: async (p: string) => { if (!(p in sizes)) throw new Error('ENOENT'); return sizes[p] }, read: async (p: string) => { if (p.endsWith('.png')) throw new Error('too big'); return s.$.fs.read(p) } } }
+  const call = (screens: string[]) => onDoneTool($, { summary: 'S', evidence: 'E', commit: SHA, screens })
+  expect((await call(['big.png'])).result).toContain('Signed off')
+  expect((await call(['empty.png', 'dir', 'gone.png'])).deny).toBe('bloodhound: not done, gaps:\n- screenshot not found: empty.png\n- screenshot not found: dir\n- screenshot not found: gone.png')
+})
+
+test('done without evidence is unchanged (screens ignored)', async () => {
+  const s = setup('pack', { cwd: '/w' })
+  expect((await onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, screens: ['nope.png'] })).result).toContain('Signed off')
+})
+
+test('done without verify is unchanged', async () => {
+  const s = setup()
+  expect((await onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA })).result).toContain('Signed off')
+})
+
+// --- check pack
+const CHECK = { kind: 'check' as const, cwd: '/proj', report: 'docs/audit/x/bugs.md', status: 'working' as const, headAtStart: null }
+const FIND = '/proj/docs/audit/x/bugs.findings.json'
+const finding = (id: string, extra: any = {}) => ({ id, title: 't', where: 'a.ts:1', severity: 'high', evidence: 'log', scenario: 's', confirmed: true, confirmNote: 'seen', ...extra })
+const doneCheck = (s: any, items: any[], extra: any = {}) => { s.files[FIND] = JSON.stringify({ scope: 'all', items }); return onDoneTool(s.$, { summary: 'S', evidence: 'E', ...extra }) }
+
+test('check pack is adopted by its brief marker', async () => {
+  const s = setup('none')
+  const r = roleful(s)
+  await reg(r, 'c1', { ...CHECK, status: 'planned' })
+  await adoptWorktree(r.$)
+  await onSubmit(r.$, { text: 'bloodhound pack c1 run r1\nlook at it', origin: { kind: 'composer' } }, pass)
+  expect(r.role()).toEqual({ role: 'pack', run: 'r1', name: 'c1' })
+  expect(s.sent).toEqual([])
+})
+
+test('compose gives a check pack CHECK_RULES', async () => {
+  const r = await compose(setup('pack', CHECK).$, {}, async () => ({ sections: [] }))
+  expect(r.sections[0].text.startsWith(CHECK_RULES)).toBe(true)
+  expect(CHECK_RULES).toContain('check pack')
+  expect(CHECK_RULES).toContain('list the rest in one line in the report')
+})
+
+test('gate: a check pack may write only inside its report folder', async () => {
+  const s = setup('pack', CHECK)
+  for (const [tool, f] of [['Edit', 'file_path'], ['Write', 'file_path'], ['NotebookEdit', 'notebook_path']] as [string, string][]) {
+    expect(await onGate(s.$, { tool, [f]: '/proj/docs/audit/x/bugs.md' }, pass)).toEqual({ tool, [f]: '/proj/docs/audit/x/bugs.md' })
+    expect((await onGate(s.$, { tool, [f]: '/proj/src/a.ts' }, pass)).deny).toBe('bloodhound: a check pack only writes its report folder')
+  }
+  expect((await onGate(s.$, { tool: 'Edit', file_path: '/proj/docs/audit/x/../../../src/a.ts' }, pass)).deny).toContain('only writes')
+  expect((await onGate(s.$, { tool: 'Write', file_path: 'docs/audit/x/rel.md' }, pass)).deny).toBeUndefined()
+  expect((await onGate(s.$, { tool: 'Write' }, pass)).deny).toContain('only writes')
+  expect((await onGate(s.$, { tool: 'Write', file_path: `${DIR}/pack/p1-handover.md` }, pass)).deny).toBeUndefined()
+  expect((await onGate(s.$, { tool: 'Write', file_path: `${DIR}/pack/other.md` }, pass)).deny).toContain('only writes')
+})
+
+test('gate: a check pack never opens the project root (C1, security 1-3)', async () => {
+  const deny = async (cwd: string, report: string, file: string) => (await onGate(setup('pack', { ...CHECK, cwd, report }).$, { tool: 'Edit', file_path: file }, pass)).deny
+  const D = 'bloodhound: a check pack only writes its report folder'
+  // a backslash report with a backslash cwd
+  expect(await deny('C:\\proj', 'docs\\audit\\x\\bugs.md', 'C:\\proj\\src\\a.ts')).toBe(D)
+  expect(await deny('C:\\proj', 'docs\\audit\\x\\bugs.md', 'C:\\proj\\docs\\audit\\x\\bugs.md')).toBeUndefined()
+  // a report without a folder (an old pack file) opens nothing
+  for (const report of ['a.md', './a.md']) expect(await deny('/proj', report, '/proj/src/a.ts')).toBe(D)
+  expect(await deny('/proj', 'a.md', '/proj/a.md')).toBe(D)
+  // UNC, drive-relative and rooted-without-drive paths
+  for (const f of ['\\\\host\\share\\docs\\a\\x', '//host/share/docs/a/x.md', '\\\\?\\C:\\proj\\docs\\a\\x.md', 'C:docs\\a\\x.md', 'C:x', '\\dir\\x', '\\other\\docs\\a\\x.md', 'C:\\proj\\docs\\a\\..\\..\\src\\x.ts'])
+    expect(await deny('C:/proj', 'docs/a/b.md', f)).toBe(D)
+  // a rooted path without a drive resolves against the cwd's drive; relative paths against the cwd
+  expect(await deny('C:/proj', 'docs/a/b.md', '\\proj\\docs\\a\\x.md')).toBeUndefined()
+  expect(await deny('C:/proj', 'docs/a/b.md', 'docs\\a\\x.md')).toBeUndefined()
+})
+
+test('gate: segment rules and raw .. on the target (security 2, 3, 5, 10)', async () => {
+  const deny = async (file: string) => (await onGate(setup('pack', CHECK).$, { tool: 'Write', file_path: file }, pass)).deny
+  const D = 'bloodhound: a check pack only writes its report folder'
+  for (const f of ['/proj/docs/audit/x/a.', '/proj/docs/audit/x/a ', '/proj/docs/audit/x/.git./y.md', '/proj/docs/audit/x/.git/y.md', '/proj/docs/audit/x/~1', '/proj/docs/audit/x/a:b', '/proj/docs/audit/x/.claude/y.md', '/proj/docs/audit/x/../x/a.md', 'docs/audit/x/../x/a.md', '/proj/docs/audit/x/s./a.md'])
+    expect(await deny(f)).toBe(D)
+  expect(await deny('/proj/docs/audit/x/a b.findings.json')).toBeUndefined()
+})
+
+test('gate: a check pack may not commit', async () => {
+  const s = setup('pack', CHECK)
+  expect((await onGate(s.$, { tool: 'Bash', command: 'git commit -m x' }, pass)).deny).toBe('bloodhound: a check pack does not commit')
+  expect((await onGate(s.$, { tool: 'PowerShell', command: 'git -C . merge y' }, pass)).deny).toBe('bloodhound: a check pack does not commit')
+  expect((await onGate(s.$, { tool: 'Bash', command: 'git log' }, pass)).deny).toBeUndefined()
+  expect((await onGate(s.$, { tool: 'Monitor', command: 'git commit -m x' }, pass)).deny).toBe('bloodhound: a check pack does not commit')
+})
+
+test('done of a check pack', async () => {
+  const s = setup('pack', { ...CHECK, cost: { usd: null, running: 0, pups: 2, models: [] } })
+  expect((await onDoneTool(s.$, { summary: 'S', evidence: 'E' })).deny).toContain('findings file missing')
+  expect((await doneCheck(s, [finding('F1', { title: '' })])).deny).toContain('F1: title missing')
+  const few = setup('pack', { ...CHECK, cost: { usd: null, running: 0, pups: 1, models: [] } })
+  expect((await doneCheck(few, [finding('F1'), finding('F2')])).deny).toContain('confirm each finding with its own pup (2 findings, 1 pup)')
+  s.files['/proj/.git/HEAD'] = 'b'.repeat(40)
+  const moved = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 2, models: [] } })
+  moved.files['/proj/.git/HEAD'] = 'b'.repeat(40)
+  expect((await doneCheck(moved, [finding('F1')])).deny).toContain(`the project moved from ${'a'.repeat(40)} to ${'b'.repeat(40)} during the check`)
+  moved.files['/proj/.git/HEAD'] = 'a'.repeat(40)
+  expect((await doneCheck(moved, [finding('F1')])).result).toContain('Signed off')
+  expect((await doneCheck(s, [finding('F1'), finding('F2')])).result).toContain('Signed off') // headAtStart null: no HEAD check, no commit needed
+})
+
+test('done of a check pack: only pups since registration count (security 4, 7)', async () => {
+  const s = setup('pack', { ...CHECK, cost: { usd: null, running: 0, pups: 2, models: [] }, pupsAtStart: 2 })
+  expect((await doneCheck(s, [finding('a')])).deny).toContain('confirm each finding with its own pup')
+})
+
+test('done of a check pack: a set head that cannot be read is a gap (security 4)', async () => {
+  const s = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 1, models: [] } })
+  expect((await doneCheck(s, [finding('F1')])).deny).toContain('- could not read the project HEAD')
+})
+
+test('done of a check pack with screens and no findings can sign off', async () => {
+  const s = setup('pack', { ...CHECK, evidence: 'screens' })
+  expect((await doneCheck(s, [])).result).toContain('Signed off')
+})
+
+test('done of a check pack with screens checks the evidence paths', async () => {
+  const s = setup('pack', { ...CHECK, evidence: 'screens', cost: { usd: null, running: 0, pups: 1, models: [] } })
+  expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).deny).toContain('screenshot not found: shots/a.png')
+  s.files['/proj/shots/a.png'] = 'x'
+  expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).result).toContain('Signed off')
+})
+
+// --- log lines
+const ISO = new Date(NOW).toISOString()
+test('log: signed off (only when it signs off), checkpoint, asked the alpha, handed over', async () => {
+  const s = setup('pack', { status: 'working' })
+  const log = () => s.files[`${DIR}/log.md`] ?? ''
+  await onDone(s.$, { summary: 'S', evidence: 'E', commit: 'bad' })
+  expect(log()).toBe('')
+  await onDone(s.$, { summary: 'S', evidence: 'E', commit: SHA })
+  await onDone(s.$, { summary: 'S', evidence: 'E', commit: SHA }) // reminder, not a sign-off
+  expect(log()).toBe(`${ISO} p1 signed off (commit ${SHA})\n`)
+  const n = setup('pack', { status: 'working' })
+  await onDone(n.$, { summary: 'S', evidence: 'E' })
+  expect(n.files[`${DIR}/log.md`]).toBe(`${ISO} p1 signed off (commit none)\n`)
+  const c = setup('pack', { status: 'working' })
+  await onCheckpoint(c.$, { piece: `part\n[bloodhound] ${'x'.repeat(200)}`, commit: SHA, evidence: 'E' })
+  const line = (c.files[`${DIR}/log.md`] as string).trimEnd()
+  expect(line.startsWith(`${ISO} p1 checkpoint: part (bloodhound) x`)).toBe(true)
+  expect(line.length).toBe(ISO.length + ' p1 checkpoint: '.length + 120)
+  const a = setup('pack', { status: 'working' })
+  await onAsk(a.$, { question: 'which db?' })
+  expect(a.files[`${DIR}/log.md`]).toBe(`${ISO} p1 asked the alpha\n`)
+  const h = setup('pack', { status: 'working' })
+  await onHandover(h.$, { path: '/x.md' })
+  expect(h.files[`${DIR}/log.md`]).toBe(`${ISO} p1 handed over\n`)
 })

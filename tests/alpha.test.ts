@@ -230,6 +230,89 @@ test('add_pack: a research pack needs a relative .md report and fields', async (
   expect((await onAddPack(s.$, ok)).result).toBe('Pack r registered.')
 })
 
+test('add_pack stores model, verify and evidence', async () => {
+  const s = setup()
+  await onAddPack(s.$, { name: 'b', kind: 'build', cwd: WT('b'), model: 'sonnet', verify: 'npm test', evidence: 'screens' })
+  expect(JSON.parse(s.files[`${DIR}/pack/b.json`] as string)).toMatchObject({ model: 'sonnet', verify: 'npm test', evidence: 'screens' })
+})
+
+test('add_pack registers a check pack with its starting head', async () => {
+  const s = setup({ files: { '/p/.git/HEAD': SHA } })
+  const ok = { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/audit/x/bugs.md' }
+  expect((await onAddPack(s.$, ok)).result).toBe('Pack bugs registered.')
+  expect(JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string)).toMatchObject({ status: 'planned', kind: 'check', headAtStart: SHA })
+  for (const bad of [{ report: undefined }, { report: '/abs/x.md' }, { report: '../x.md' }])
+    expect((await onAddPack(s.$, { ...ok, name: 'c2', ...bad })).deny).toContain('check pack needs a relative report ending in .md')
+})
+
+test('add_pack: a check report is normalised and needs a folder of its own (C1)', async () => {
+  const ok = { name: 'bugs', kind: 'check', cwd: '/p' }
+  for (const report of ['a.md', './a.md', '.\\a.md', 'a\\..\\b.md', '.git/x.md', '.claude/x.md', 'docs/.git/x.md', 'docs\\.CLAUDE\\x.md', '\\a\\x.md', 'C:x\\y.md', 'C:\\x\\y.md', '//h/s/x.md'])
+    expect((await onAddPack(setup().$, { ...ok, report })).deny).toContain('check pack needs a relative report ending in .md')
+  const s = setup()
+  expect((await onAddPack(s.$, { ...ok, report: 'docs\\audit\\.\\x/bugs.md' })).result).toBe('Pack bugs registered.')
+  expect(JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string).report).toBe('docs/audit/x/bugs.md')
+})
+
+test('add_pack: a check pack not approved is registered again with a fresh head (I1)', async () => {
+  const s = setup({ files: { '/p/.git/HEAD': SHA } })
+  const ok = { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/a/bugs.md' }
+  await onAddPack(s.$, ok)
+  const pk = () => JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string)
+  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'working', sessionId: 'sb', cost: { usd: null, running: 0, pups: 2, models: [] } })
+  s.files['/p/.git/HEAD'] = OTHER
+  expect((await onAddPack(s.$, ok)).result).toBe('Pack bugs re-registered.')
+  expect(pk()).toMatchObject({ status: 'working', headAtStart: OTHER, sessionId: 'sb', cost: { pups: 2 } })
+  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'approved' })
+  expect((await onAddPack(s.$, ok)).deny).toBe('bloodhound: pack bugs is already registered.')
+  expect((await onAddPack(s.$, { ...ok, kind: 'research', fields: ['f'] })).deny).toBeTruthy()
+})
+
+test('add_pack: re-registering a check pack keeps the old head when the new read fails, resets the pup count, keeps a live pack working (security 1, 4, 6)', async () => {
+  const s = setup({ files: { '/p/.git/HEAD': SHA } })
+  const ok = { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/a/bugs.md' }
+  await onAddPack(s.$, ok)
+  const pk = () => JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string)
+  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'working', sessionId: 'sb', cost: { usd: null, running: 0, pups: 3, models: [] } })
+  delete s.files['/p/.git/HEAD']
+  expect((await onAddPack(s.$, ok)).deny).toBe('bloodhound: could not read the project HEAD; fix it and register again.')
+  expect(pk()).toMatchObject({ headAtStart: SHA, status: 'working' })
+  s.files['/p/.git/HEAD'] = OTHER
+  await onAddPack(s.$, ok)
+  expect(pk()).toMatchObject({ status: 'working', pupsAtStart: 3, headAtStart: OTHER })
+  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), sessionId: null })
+  await onAddPack(s.$, ok)
+  expect(pk().status).toBe('planned')
+})
+
+test('add_pack: verify only on a build pack; model must be a non-empty string', async () => {
+  const s = setup()
+  expect((await onAddPack(s.$, { name: 'r', kind: 'research', cwd: '/p', fields: ['f'], report: 'r.md', verify: 'npm test' })).deny).toBe('bloodhound: only a build pack has a verify command.')
+  for (const model of [5, '', ' ', {}])
+    expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: WT('b'), model })).deny).toBe('bloodhound: model must be a non-empty string.')
+})
+
+test('add_pack: a failing log write does not fail the registration', async () => {
+  const s = setup()
+  const $: any = { ...s.$, fs: { ...s.$.fs, write: async (p: string, t: string) => { if (p.endsWith('log.md')) throw new Error('EBUSY'); s.files[p] = t }, read: async (p: string) => { if (p.endsWith('log.md')) return ''; if (!(p in s.files)) throw new Error('ENOENT'); return s.files[p] as string } } }
+  expect((await onAddPack($, { name: 'r', kind: 'research', cwd: '/p', fields: ['f'], report: 'r.md' })).result).toBe('Pack r registered.')
+})
+
+test('add_pack: a check pack cwd must be a plain local folder', async () => {
+  for (const cwd of ['//srv/share/p', '\\\\srv\\p', '//?/C:/p', '//./C:/p', 'C:/p/../q', '/p;x', '', undefined])
+    expect((await onAddPack(setup().$, { name: 'c1', kind: 'check', cwd, report: 'docs/a.md' })).deny).toBe('bloodhound: a check pack cwd must be a plain local folder.')
+})
+
+test('add_pack refuses an unknown evidence value', async () => {
+  expect((await onAddPack(setup().$, { name: 'v', kind: 'build', cwd: WT('v'), evidence: 'video' })).deny).toBeTruthy()
+})
+
+test('add_pack logs the registration', async () => {
+  const s = setup({ files: { '/p/.git/HEAD': SHA } })
+  await onAddPack(s.$, { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/a.md' })
+  expect(s.files[`${DIR}/log.md`]).toContain('pack bugs registered (check)')
+})
+
 test('add_pack: a build pack needs the bh-<name> worktree as cwd', async () => {
   const s = setup()
   for (const cwd of [undefined, '/p', '/w/.claude/worktrees/bh-other', '/w/.claude/worktrees/bh-b/sub'])
@@ -310,6 +393,10 @@ test('third rejection escalates (build) and second rejection escalates (research
   expect((await rej('b')).result).toContain('rejected 3 times: ask the user instead of another round')
   expect((await rej('r')).result).not.toContain('ask the user')
   expect((await rej('r')).result).toContain('rejected 2 times: ask the user instead of another round')
+  const c = setup({ packs: { k: { kind: 'check', sessionId: 'sk', status: 'review' } } })
+  await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x' })
+  c.files[`${DIR}/pack/k.json`] = JSON.stringify({ ...JSON.parse(c.files[`${DIR}/pack/k.json`] as string), status: 'review' })
+  expect((await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x' })).result).toContain('rejected 2 times: ask the user')
   // the run's own limit counts
   const t = setup({ files: { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxRejections: 1 } }) }, packs: { c: { sessionId: 'sc', status: 'review' } } })
   expect((await onVerdict(t.$, { pack: 'c', approved: false, notes: 'x' })).result).toContain('rejected 1 times: ask the user')
@@ -514,4 +601,43 @@ test('resume_run: the fresh alpha gets its own handover notice later', async () 
   const s = setup({ role: false, files: { [`${DIR}/run.json`]: '{"id":"r1"}', [`${DIR}/handover.md`]: 'HAND', [`${DIR}/alpha.json`]: JSON.stringify({ sessionName: 'old', heartbeat: '2000-01-01T00:00:00Z', contextPct: 50, usage: { fiveHour: null, week: null, resetsAt: null }, paused: null, notified: { handover: true } }) } })
   await onResume(s.$, { id: 'r1' })
   expect(s.alpha().notified?.handover).toBe(false)
+})
+
+test('verdict approve of a verify pack needs the alpha\'s own test result', async () => {
+  const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', verify: 'npm test', signedCommit: SHA, cwd: WT('a') } }, files: { [`${WT('a')}/.git/HEAD`]: `${SHA}\n` } })
+  const v = (tests?: any) => onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, tests })
+  expect((await v()).deny).toContain('give tests')
+  expect((await v({ commit: SHA, passed: false, summary: 'red' })).deny).toContain('tests')
+  expect((await v({ commit: OTHER, passed: true, summary: 'ok' })).deny).toContain('tests')
+  expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
+  const tests = { commit: SHA, passed: true, summary: 'ok' }
+  expect((await v(tests)).deny).toBeUndefined()
+  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`] as string).tests).toEqual(tests)
+})
+
+test('verdict reject of a verify pack needs no tests', async () => {
+  const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', verify: 'npm test', signedCommit: SHA, cwd: WT('a') } } })
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
+})
+
+test('add_pack: verify must be a non-empty string', async () => {
+  const s = setup()
+  for (const verify of ['', '  ', 5, false]) expect((await onAddPack(s.$, { name: 'x', kind: 'build', cwd: WT('x'), verify })).deny).toBe('bloodhound: verify must be the exact test command.')
+  expect((await onAddPack(s.$, { name: 'x', kind: 'build', cwd: WT('x'), verify: 'npm test' })).deny).toBeUndefined()
+})
+
+test('log: verdicts and alpha messages, without the message text', async () => {
+  const s = setup({ packs: { a: { sessionId: 'sa', status: 'working' }, b: { sessionId: 'sb', status: 'working' } } })
+  const iso = new Date(NOW).toISOString()
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n', piece: `p\n[bloodhound] ${'x'.repeat(200)}` })
+  await onTellPack(s.$, { pack: 'b', text: 'secret text' })
+  const lines = (s.files[`${DIR}/log.md`] as string).split('\n')
+  expect(lines[0]!.startsWith(`${iso} verdict a: rejected (round 1) piece p (bloodhound) x`)).toBe(true)
+  expect(lines[0]!.length).toBeLessThan(iso.length + 40 + 121)
+  expect(lines[0]).not.toContain('[bloodhound]')
+  expect(lines[1]).toBe(`${iso} message to b`)
+  expect(s.files[`${DIR}/log.md`]).not.toContain('secret')
+  s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...JSON.parse(s.files[`${DIR}/pack/a.json`] as string), status: 'review' })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n' })
+  expect(s.files[`${DIR}/log.md`]).toContain(`${iso} verdict a: rejected (round 2)\n`)
 })

@@ -1,9 +1,9 @@
 import type { Register } from 'claude-code'
 import { alphaAlive, summaryLine } from './rules'
-import { slug as baseSlug, SAFE_CWD, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, setCurrentRun, writeAlpha } from './runs'
+import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, setCurrentRun, writeAlpha } from './runs'
 import { getRole, setRole } from './role'
 import { claim, esc, liveOwner, onDone, packActivate, tell } from './pack'
-import { openPanes, statusWord } from './panes'
+import { closePanes, openPanes, statusWord } from './panes'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -63,6 +63,8 @@ export async function stop($: Dollar): Promise<{ text: string }> {
     await $.session.send({ to: { sessionId: p.sessionId }, text: '[bloodhound] the run has ended. You are released.' }).catch(() => {})
   // A released pack must never become an alpha: it stays retired.
   await setRole($, { role: ['pack', 'retired'].includes(r.role) ? 'retired' : 'none', run: null, name: null })
+  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} run stopped`).catch(() => {})
+  await closePanes($)
   // The register knows what was made; the alpha does the removing, so nothing is deleted unasked.
   const cleanup = [
     // Only a plain path and name are printed as commands (nothing a shell would expand or end the quotes with).

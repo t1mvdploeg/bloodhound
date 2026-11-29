@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { goodSegment } from './check'
 import { LIMITS } from './types'
 import type { AlphaFile, PackFile } from './types'
 import { alphaAlive, needsHandover, summaryLine, usageAction } from './rules'
@@ -210,9 +211,9 @@ export async function alphaStart($: Dollar): Promise<void> {
   await $.tool.register({ name: 'resume_run', description: 'Resume an existing bloodhound run as its alpha session.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, isDeferred })
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
-  await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str }, required: ['name', 'kind', 'cwd'] }, isDeferred })
+  await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: str, evidence: { type: 'string', enum: ['screens'] } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
   await $.tool.register({ name: 'tell_pack', description: 'Send a message to a pack session (answers, re-briefs, extra work). The text goes into the rules the pack sees as from the alpha, also after a handover.', inputSchema: { type: 'object', properties: { pack: str, text: str }, required: ['pack', 'text'] }, isDeferred })
-  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str }, required: ['pack', 'approved', 'notes'] }, isDeferred })
+  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str, tests: { type: 'object', description: 'Your own run of the verify command of the pack, needed to approve a pack that has one.', properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
   if (await alphaRun($)) { startTimer($); void tick($).catch(() => {}) }
 }
 
@@ -222,16 +223,35 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   if (typeof run !== 'string') return run
   const name = String(e.name ?? '')
   try { safeId(name, 'pack name') } catch { return { deny: 'bloodhound: invalid pack name' } }
-  if (e.kind !== 'build' && e.kind !== 'research') return { deny: 'bloodhound: kind must be build or research.' }
-  // A research pack's report is read back by the mod, a build pack's worktree is how the mod adopts it.
-  if (e.kind === 'research' && !(typeof e.report === 'string' && /\.md$/.test(e.report) && !/^([\\/]|[A-Za-z]:)/.test(e.report) && !e.report.split(/[\\/]/).includes('..') && Array.isArray(e.fields) && e.fields.length))
+  if (e.kind !== 'build' && e.kind !== 'research' && e.kind !== 'check') return { deny: 'bloodhound: kind must be build, research or check.' }
+  if (e.verify != null && (typeof e.verify !== 'string' || !e.verify.trim())) return { deny: 'bloodhound: verify must be the exact test command.' }
+  if (e.evidence != null && e.evidence !== 'screens') return { deny: 'bloodhound: evidence can only be screens.' }
+  if (e.verify != null && e.kind !== 'build') return { deny: 'bloodhound: only a build pack has a verify command.' }
+  if (e.model != null && (typeof e.model !== 'string' || !e.model.trim())) return { deny: 'bloodhound: model must be a non-empty string.' }
+  // A research or check pack's report is read back by the mod, a build pack's worktree is how the mod adopts it.
+  const goodReport = (r: unknown) => typeof r === 'string' && /\.md$/.test(r) && !/^([\\/]|[A-Za-z]:)/.test(r) && !r.split(/[\\/]/).includes('..')
+  if (e.kind === 'research' && !(goodReport(e.report) && Array.isArray(e.fields) && e.fields.length))
     return { deny: 'bloodhound: a research pack needs a relative report ending in .md (no ..) and a non-empty fields list.' }
+  // A check report is stored with forward slashes and must sit in a folder of its own: the write gate opens that folder, never the project root, .git or .claude.
+  const report = typeof e.report === 'string' ? e.report.split(String.fromCharCode(92)).join('/').split('/').filter((x: string) => x && x !== '.').join('/') : ''
+  const folder = report.split('/').slice(0, -1)
+  if (e.kind === 'check' && !(goodReport(e.report) && folder.length && report.split('/').every(goodSegment)))
+    return { deny: 'bloodhound: a check pack needs a relative report ending in .md (no ..) in a folder of its own (plain names: letters, digits, _ - . and space; no leading dot, no trailing dot or space).' }
+  if (e.kind === 'check' && (!SAFE_CWD.test(String(e.cwd ?? '')) || /^[\\/]{2}/.test(String(e.cwd)) || String(e.cwd).split(/[\\/]/).includes('..')))
+    return { deny: 'bloodhound: a check pack cwd must be a plain local folder.' }
   if (e.kind === 'build' && !String(e.cwd ?? '').split(String.fromCharCode(92)).join('/').endsWith(`.claude/worktrees/bh-${name}`))
     return { deny: `bloodhound: a build pack needs cwd ending in .claude/worktrees/bh-${name}.` }
   if (e.kind === 'build' && !SAFE_CWD.test(String(e.cwd ?? ''))) return { deny: 'bloodhound: a build pack cwd may only hold letters, digits, space and _ . : / \\ -.' }
-  if (await readPack($, run, name)) return { deny: `bloodhound: pack ${name} is already registered.` }
-  await writePack($, run, newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.report ?? null, status: 'planned' }))
-  return { result: `Pack ${name} registered.` }
+  const old = await readPack($, run, name)
+  // A check pack whose project HEAD moved is registered again (new headAtStart) until it is approved.
+  const again = old?.kind === 'check' && e.kind === 'check' && old.status !== 'approved'
+  if (old && !again) return { deny: `bloodhound: pack ${name} is already registered.` }
+  const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
+  if (again && old!.headAtStart && !headAtStart) return { deny: 'bloodhound: could not read the project HEAD; fix it and register again.' }
+  const fresh = newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, evidence: e.evidence ?? null, headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })
+  await writePack($, run, again ? { ...old!, ...fresh, status: old!.sessionId ? 'working' : 'planned', sessionId: old!.sessionId, cost: old!.cost } : fresh)
+  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} pack ${name} ${again ? 're-' : ''}registered (${e.kind})`).catch(() => {})
+  return { result: `Pack ${name} ${again ? 're-' : ''}registered.` }
 }
 
 // The only way a pack gets approved or rejected: the verdict file, then the pack's status.
@@ -256,11 +276,19 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
     if (!head) return { deny: `bloodhound: could not read ${p.name}'s worktree HEAD; check it and retry.` }
     if (head !== commit.toLowerCase()) return { deny: `bloodhound: ${p.name}'s worktree HEAD is ${head}, not ${commit}. Review the current head or ask for a new sign-off.` }
   }
+  // A verify pack is approved only on the alpha's own run of the tests on the approved commit.
+  const t = e.tests
+  const tests = t && typeof t === 'object' ? { commit: typeof t.commit === 'string' ? t.commit : '', passed: t.passed === true, summary: String(t.summary ?? '') } : null
+  if (whole && e.approved && p.verify) {
+    if (!tests) return { deny: `bloodhound: give tests: run ${p.verify} yourself on ${commit ?? p.signedCommit} and pass { commit, passed, summary }.` }
+    if (!tests.passed) return { deny: 'bloodhound: your tests did not pass; reject instead.' }
+    if (!isFullHash(tests.commit) || !commit || tests.commit.toLowerCase() !== commit.toLowerCase()) return { deny: 'bloodhound: tests.commit is not the commit you approve.' }
+  }
   const prev = await readVerdict($, run, p.name)
   // The verdict file keeps the count too: a stale pack write may have lost it.
   const rejections = Math.max(p.rejections, prev?.rejections ?? 0) + (whole && !e.approved ? 1 : 0)
   // round and rejections are in the file so they can be restored from it.
-  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round: (prev?.round ?? 0) + 1, rejections }
+  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round: (prev?.round ?? 0) + 1, rejections, ...(tests ? { tests } : {}) }
   // shortcut: a re-read just before writing narrows, not closes, the race with a new sign-off; the fs API has no lock.
   const now = whole ? await readPack($, run, p.name) : p
   if (whole && (now?.status !== 'review' || now?.signedCommit !== p.signedCommit)) return { deny: `bloodhound: ${p.name} changed during your review (new commit or sign-off). Review it again.` }
@@ -269,10 +297,12 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   const cur = (await readPack($, run, p.name)) ?? p
   await writePack($, run, { ...cur, lastFromAlpha: v.notes, rejections, ...(whole ? { status: v.approved ? 'approved' : 'rejected', ...(v.approved ? { pinned: v.commit } : {}) } : {}) })
   const word = v.approved ? 'approved' : 'rejected'
+  const where = piece ? ` piece ${esc(piece).split('\n').join(' ').slice(0, 120)}` : ''
+  await appendLog($, run, `${v.at} verdict ${p.name}: ${word} (round ${v.round})${where}`).catch(() => {})
   const head = whole ? `[bloodhound] verdict: ${word}` : `[bloodhound] checkpoint verdict: ${word} (${esc(piece)})`
   if (p.sessionId) await $.session.send({ to: { sessionId: p.sessionId }, text: `${head}\n${esc(v.notes)}` }).catch(() => {})
   const max = limitsFor(await readRun($, run)).maxRejections
-  const limit = p.kind === 'research' ? Math.min(max, 2) : max
+  const limit = p.kind === 'build' ? max : Math.min(max, 2)
   const escalate = whole && !v.approved && rejections >= limit ? `\n[bloodhound] ${p.name} rejected ${rejections} times: ask the user instead of another round.` : ''
   return { result: `Verdict ${v.approved ? 'approved' : 'rejected'}${piece ? ` for ${piece}` : ''} recorded for ${p.name}.${escalate}` }
 }
@@ -284,6 +314,7 @@ export async function onTellPack($: Dollar, e: any): Promise<{ result: string; d
   const p = await readPack($, run, String(e.pack ?? ''))
   if (!p?.sessionId) return { deny: `bloodhound: pack ${e.pack} has no session to tell.` }
   await writePack($, run, { ...p, alphaMessage: String(e.text ?? '') }) // own field: a later verdict must not overwrite it
+  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} message to ${p.name}`).catch(() => {})
   await $.session.send({ to: { sessionId: p.sessionId }, text: `[bloodhound] the alpha left you a message: read alphaMessage in ${await runDir($, run)}/pack/${p.name}.json (also in your rules from your next turn).` })
   return { result: `Sent to ${p.name}.` }
 }

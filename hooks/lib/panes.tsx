@@ -145,6 +145,7 @@ function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
 // The line under a pack's name, most important part first: silence, then the round or rejection note, then the pups.
 function detail(p: PackFile, v: Verdict | undefined, nowMs: number, l: Limits): [string, string][] {
   const parts: [string, string][] = []
+  if (p.model) parts.push([model(p.model), K.dim])
   if (silent(p, nowMs, l)) parts.push([`silent ${mins(p.lastProgressAt, nowMs)}m`, K.mid])
   if (p.status === 'review') parts.push([`round ${(v?.round ?? 0) + 1} · sent ${dur(mins(p.updatedAt, nowMs))} ago`, K.dim])
   else if (p.status === 'rejected') { const n = (p.lastFromAlpha ?? '').split('\n').map((x) => x.trim()).find(Boolean); if (n) parts.push([n, K.dim]) }
@@ -287,6 +288,14 @@ export async function openPanes($: Dollar): Promise<void> {
     timer = $.clock.every(2000, () => { void refresh($).catch(() => {}) })
     void $.ui.open({ id: r.role === 'alpha' ? ALPHA_PANE : PACK_PANE, title: r.role === 'alpha' ? 'BLOODHOUND · ALPHA' : 'BLOODHOUND · PACK', backgroundColor: BG })
   } catch { /* the panes are optional */ }
+}
+
+// Stops the refresh, empties the view and closes both panes. Never throws.
+export async function closePanes($: Dollar): Promise<void> {
+  try { timer?.cancel() } catch { /* nothing to cancel */ }
+  timer = null
+  await $.state.set(viewRef, null).catch(() => {})
+  for (const id of [ALPHA_PANE, PACK_PANE]) await $.ui.close({ id }).catch(() => {})
 }
 
 // An empty list (no role or view) draws nothing, not even the logo.
