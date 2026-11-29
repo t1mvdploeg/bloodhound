@@ -1013,18 +1013,33 @@ test('done of a check pack: a head that cannot be read at done is a gap (securit
   expect((await doneCheck(s, [finding('F1')])).deny).toContain('- could not read the project HEAD')
 })
 
-test('done of a check pack with screens and no findings can sign off', async () => {
+test('done of a check pack with screens and no findings needs screens', async () => {
   const s = setup('pack', { ...CHECK, evidence: 'screens' })
   s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
-  expect((await doneCheck(s, [])).result).toContain('Signed off')
+  expect((await doneCheck(s, [])).deny).toContain('- no screenshots')
+  s.files['/proj/docs/qa/x/f/1.jpg'] = 'x'
+  expect((await doneCheck(s, [], { screens: ['docs/qa/x/f/1.jpg'] })).deny).toContain('- not a screenshot in the report folder: docs/qa/x/f/1.jpg') // report is in docs/audit/x
+  s.files['/proj/docs/audit/x/f/1.jpg'] = 'x'
+  expect((await doneCheck(s, [], { screens: ['docs/audit/x/f/1.jpg'] })).result).toContain('Signed off')
+})
+
+test('done of a check pack with screens: the report text, a temp file or a .. path is no screenshot', async () => {
+  const s = setup('pack', { ...CHECK, evidence: 'screens' })
+  s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
+  s.files['/proj/docs/audit/x/bugs.md'] = 'report'
+  s.files['/tmp/shot.jpg'] = 'x'
+  s.files['/proj/docs/audit/x/../y.jpg'] = 'x'
+  for (const f of ['docs/audit/x/bugs.md', '/tmp/shot.jpg', 'docs/audit/x/../y.jpg'])
+    expect((await doneCheck(s, [], { screens: [f] })).deny).toContain(`- not a screenshot in the report folder: ${f}`)
 })
 
 test('done of a check pack with screens checks the evidence paths', async () => {
   const s = setup('pack', { ...CHECK, evidence: 'screens', cost: { usd: null, running: 0, pups: 1, models: [] } })
   s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
-  expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).deny).toContain('screenshot not found: shots/a.png')
-  s.files['/proj/shots/a.png'] = 'x'
-  expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).result).toContain('Signed off')
+  expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).deny).toContain('not a screenshot in the report folder: shots/a.png')
+  expect((await doneCheck(s, [finding('F1', { evidence: 'docs/audit/x/a.png' })])).deny).toContain('screenshot not found: docs/audit/x/a.png')
+  s.files['/proj/docs/audit/x/a.png'] = 'x'
+  expect((await doneCheck(s, [finding('F1', { evidence: 'docs/audit/x/a.png' })])).result).toContain('Signed off')
 })
 
 // --- log lines

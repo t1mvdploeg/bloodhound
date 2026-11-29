@@ -5,7 +5,7 @@ export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const
 export const MAX_FINDINGS = 10
 
 const text = (v: unknown): boolean => typeof v === 'string' && v.trim() !== ''
-const IMAGE = /\.(png|jpe?g|webp)$/i
+export const IMAGE = /\.(png|jpe?g|webp)$/i
 
 // What still blocks `done`: one readable line per gap, never a throw.
 export function findingGaps(raw: string | null, path: string, opts: { screens: boolean }): string[] {

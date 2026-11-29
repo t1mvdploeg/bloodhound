@@ -7,7 +7,7 @@ import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
-import { findingGaps, findingsPath, goodBelow, insideDir } from './check'
+import { findingGaps, findingsPath, goodBelow, IMAGE, insideDir } from './check'
 
 type On = Parameters<Register>[0]
 // Loose on purpose (like runs.ts): the functions are tested with an in-memory `$`.
@@ -182,9 +182,13 @@ export async function screenGaps($: Dollar, p: PackFile, screens: unknown): Prom
   const norm = (s: string) => s.split(String.fromCharCode(92)).join('/').replace(/\/+/g, '/')
   const root = norm(p.cwd ?? String(await $.session.cwd()))
   const gaps: string[] = []
+  // A check pack's screenshots are images in its own report folder: not its report text, not a temp file that goes away.
+  const report = norm(String(p.report ?? ''))
+  const folder = p.kind === 'check' && report.includes('/') ? `${root.replace(/\/$/, '')}/${report.replace(/\/[^/]*$/, '')}` : null
   for (const f of list) {
     const n = norm(f)
     const abs = /^([a-z]:)?\//i.test(n) ? n : `${root.replace(/\/$/, '')}/${n}`
+    if (p.kind === 'check' && !(folder && IMAGE.test(n) && !n.split('/').includes('..') && insideDir(abs, folder))) { gaps.push(`not a screenshot in the report folder: ${f}`); continue }
     // stat, not read: a read rejects files over 4 MiB.
     const ok = await $.fs.stat(abs).then((t: any) => t.kind === 'file' && t.size > 0, () => false)
     if (!ok) gaps.push(`screenshot not found: ${f}`)
@@ -217,8 +221,8 @@ export async function onDone($: Dollar, e: any) {
   if (p?.kind === 'build') gaps.push(...testGaps(p, e.tests, e.commit ? String(e.commit) : null))
   const found = p?.kind === 'check' ? await checkGaps($, p) : null
   if (found) gaps.push(...found.gaps)
-  // A check pack with no findings has no screenshots to show.
-  if (p && !(found && !found.evidence.length)) gaps.push(...(await screenGaps($, p, found ? found.evidence : e.screens)))
+  // Screenshots come from the findings; a clean flow passes them with done, so a green qa flow still shows proof.
+  if (p) gaps.push(...(await screenGaps($, p, found?.evidence.length ? found.evidence : e.screens)))
   if (gaps.length) {
     const lines = [...gaps.slice(0, 20), ...(gaps.length > 20 ? [`and ${gaps.length - 20} more`] : [])]
     return { deny: `bloodhound: not done, gaps:\n${lines.map((g) => `- ${g}`).join('\n')}` }
