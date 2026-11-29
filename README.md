@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.5.0-FA5252" alt="version 0.5.0">
+  <img src="https://img.shields.io/badge/version-0.6.0-FA5252" alt="version 0.6.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -67,9 +67,11 @@ A prompt that says "check your work" is a request. These are code: they run in t
 | Start with | What it does |
 | --- | --- |
 | `/bloodhound:alpha [goal \| resume <run-id>]` | Build something, or continue a run in a fresh alpha |
-| `/bloodhound:dig <question>` | Sourced research: up to `maxPack` packs (default 3), one per domain; no value without a source |
-| `/bloodhound:sniff [all \| pr <nr> \| <base>..<head>] [fix]` | Code review by read-only packs, one angle each; every finding gets a second look |
-| `/bloodhound:hunt <url \| path> [flows] [fix]` | Test a site or app as a user in Claude in Chrome, one flow per pack, with screenshots |
+| `/bloodhound:fetch <question>` | Sourced research: up to `maxPack` packs (default 3), one per domain; no value without a source |
+| `/bloodhound:hunt [all \| pr <nr> \| <base>..<head>] [fix]` | Code review by read-only packs, one angle each; every finding gets a second look |
+| `/bloodhound:trail <url \| path> [flows] [fix]` | Test a site or app as a user in Claude in Chrome, one flow per pack, with screenshots |
+| `/bloodhound:dig <target> [auto]` | Reverse engineer an app or binary with REA: a sourced report per part, then a rebuild from that report on your yes |
+| `/bloodhound:sniff [all] [fix]` | Release check in one run: code review, a user test of the site, and your tests and leak check; one overview that says ready or not ready |
 | `/bloodhound:litter <goal>` | Up to `maxPack` design variants side by side, with screenshots |
 | `/bloodhound:kennel [maxPack 6 maxPups 8 \| reset]` | Show or set the caps for packs and pups in new runs; starts no run |
 | `/bloodhound:scent [weeks]` | A local profile of how you decide, so the alpha can answer for you; starts no run |
@@ -85,7 +87,7 @@ With `fix`, confirmed findings of medium severity and up become build packs with
 
 ## Good to know
 
-- **Requirements.** Claude Code 2.1.322 or newer with mods, `git`, and a project folder you have trusted (run `claude` there once). `/bloodhound:hunt` also needs Claude in Chrome connected.
+- **Requirements.** Claude Code 2.1.322 or newer with mods, `git`, and a project folder you have trusted (run `claude` there once). `/bloodhound:trail` (and `/bloodhound:sniff` with a site) also needs Claude in Chrome connected; `/bloodhound:dig` needs REA (the `reverse-engineer-anything` skill).
 - **Fresh session.** Start one after installing or updating: an old session keeps the previous version loaded. Until you start a run, the plugin does nothing.
 - **One setting.** The alpha asks whether it may set `worktree.bgIsolation` to `none` for the run, and restores it at the end. Left on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes; on no, an alpha run starts no build packs, and research, audit and qa runs start no packs at all.
 - **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon or dashboard. One run at a time.

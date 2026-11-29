@@ -1,5 +1,7 @@
 # Check brief
 
+`<dir>` is the report folder the alpha gives you (the folder of your `report`); every path below sits in it.
+
 One brief per angle pack. The FIRST line is the marker and must be exactly this, nothing before it:
 
 ```
@@ -24,8 +26,8 @@ One angle: `<angle>` (bugs, security, performance, test coverage or dead code). 
 No findings of taste (naming, style) and no "might be". A finding without a scenario is not a finding.
 
 ## Files to write
-- `docs/audit/<topic>/<angle>.md`: the report. Scope, what you read, per finding a short section.
-- `docs/audit/<topic>/<angle>.findings.json`, exactly this shape:
+- `<dir>/<angle>.md`: the report. Scope, what you read, per finding a short section.
+- `<dir>/<angle>.findings.json`, exactly this shape:
 
 ```json
 {

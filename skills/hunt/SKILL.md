@@ -1,77 +1,74 @@
 ---
 name: hunt
-description: "Use when the user types /bloodhound:hunt <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa run."
+description: "Use when the user types /bloodhound:hunt [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit run."
 ---
 
-# QA
+# Hunt
 
 Paths like `references/<name>.md` are relative to this skill's folder.
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of a qa run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to qa. A qa pack is a `check` pack with `evidence: 'screens'`: the mod refuses `done` while its findings file has gaps, while a finding's evidence is not a screenshot that exists, while fewer pups were started than there are findings, when a clean flow passes no screenshots, or when the project HEAD moved during the check. You review substance, not paperwork.
+You are the alpha of an audit run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to audits. The mod refuses `done` on a check pack while its findings file has gaps, while fewer pups were started than there are findings, or when the project HEAD moved during the check; you review substance, not paperwork.
 
 ## Scope
 
-- `<url>`: the site to test. Run from the git project the site belongs to; reports go there. If the site has no local project, ask the user which git project folder holds the report. Without a git project, do not start: a check pack needs one.
-- `<path>`: a project folder whose app you start yourself. Use the app's fixed port when the user keeps a port list (their CLAUDE.md says where). Before starting, check whether the port is already in use and by which folder. If it is the same project, use that server. If another process holds it, ask the user.
-- `[flows]`: the flows to test, for example `signup checkout`. Without them, propose the flows in the intake.
-- `fix` as the last word: after the qa, build fixes and retest them (see Fix and retest).
+- no argument: the diff of the current branch against `git merge-base HEAD <default branch>`;
+- `all`: the whole repo;
+- `pr <nr>`: `gh pr diff <nr>`;
+- `<base>..<head>`: that range.
 
-Claude in Chrome must be connected: packs and their pups click in the user's Chrome, each in a tab of its own.
+For `pr <nr>` and `<base>..<head>` the checkout is usually not the reviewed code. Tell packs and pups in the brief to read the code with `git show <head>:<path>` and the diff with `git diff <base>...<head>` (PR: `gh pr diff <nr>`, and `gh pr view <nr> --json headRefOid` then `git fetch origin <oid>` for the head), never the working tree.
+
+`fix` as last word means: after the audit, build fixes (see Finish).
 
 ## Intake
 
 Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle:
-- the URL, or how the app starts, as above;
-- the flows: one pack per flow, each a short list of steps and what the user should see at the end;
-- the test account, if a flow needs one, and whether the user is logged in on that site in Chrome now (packs share Chrome's cookies, so they would act as that account). Prefer a local or staging app. Never a real account or real payment without the user saying so in this intake;
-- the screen widths: desktop (the Chrome window as it is) by default; mobile 390 only if asked;
-- the models: the flow pack and the confirm pups Opus 5.5 (finding faults is judgement work);
+- the scope, as above (state the exact command or file list);
+- the angles: bugs, security, performance, test coverage, dead code. All five by default; one pack per angle;
+- the models: finders and confirmers Opus 5.5 (a finder is a pack, a confirmer is a pup);
 - `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
-Name a topic slug (for example `shop-2026-11`). Reports go to `docs/qa/<topic>/` in the project.
+Name a topic slug (for example `feat-login-2026-11`). Reports go to `docs/audit/<topic>/` in the user's project.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is: the number of flows, up to 10 findings per flow with one Opus 5.5 pup each, plus the fix and retest rounds with `fix`. Also say where the run can stop. There is one browser, so only one session uses Claude in Chrome at a time over the whole run: one flow or retest pack at a time, inside a pack the confirm pups one after another, and build packs never use Claude in Chrome (they check with tests; the retest checks the screen). Caps: 10 findings per flow, 2 review rounds per pack, 3 retest rounds per flow.
+Before starting, say in one line how heavy the run is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every flow ran to its end or to the fault that stops it, every finding has steps, a screenshot and a confirmation, and with `fix` every confirmed fault of medium and higher has a green retest.
-2. For the first flow, register the pack (register each next flow only right before you start it; open packs count toward `maxPack`): `add_pack({ name: <flow>, kind: 'check', cwd: <project root>, report: 'docs/qa/<topic>/<flow>.md', evidence: 'screens', model })`. Names are letters, digits, `_` and `-`.
-3. Write the brief per `references/qa-brief.md` (`<pack>` = `<flow>`) to a file in the run folder, `briefs/<flow>.md`. Its FIRST line must be exactly `bloodhound pack <flow> run <run-id>`. Never put the brief on the command line as typed text.
-4. From the project root, start the pack with the file's content. Bash: `claude --bg --name bh-<flow> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<flow> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
-5. Start the next flow only after the previous pack is approved: one browser, one clicker.
+1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: the scope is covered per angle, every finding has a scenario and a confirmation, no finding rests on the finder's word alone.
+2. Per angle, register the pack right before you start it (open packs count toward `maxPack`; keep the other angles in your own list): `add_pack({ name: <angle>, kind: 'check', cwd: <project root>, report: 'docs/audit/<topic>/<angle>.md', model })`. Names are letters, digits, `_` and `-`. A check pack may only write in its report folder and may not commit. The report must sit in a folder of its own (not the project root, `.git` or `.claude`).
+3. Write the brief per `references/check-brief.md` (`<dir>` = `docs/audit/<topic>`) to a file in the run folder, `briefs/<angle>.md`. Its FIRST line must be exactly `bloodhound pack <angle> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
+4. From the project root (one command per call), start the pack with the file's content, at most `maxPack` at once. Bash: `claude --bg --name bh-<angle> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<angle> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+
+## How a pack works
+
+The pack reads the scope from one angle and writes two files (plus a handover file at its context limit): `<angle>.md` and `<angle>.findings.json` next to it (scope, and at most 10 items with where, severity, evidence, scenario). For each finding it starts one Opus 5.5 pup that gets only the claim and the scenario, not the finder's reasoning, and records whether it holds. The pack changes no code.
 
 ## Review
 
-On `<name> signed off for review.` read the report, the findings file and a few screenshots yourself (Read shows the image). Look for:
-- whether the flow was walked to its end, or stopped at the first screen;
-- whether each finding's steps match its screenshot, and the screenshot shows the fault;
-- whether the confirmations convince: a `confirmNote` that restates the claim, or names no screen the pup saw, is not a confirmation;
-- severities: a flow the user cannot finish is high, wrong numbers or data are high, a cosmetic fault is low.
+On `<name> signed off for review.` read the report and the findings file yourself. Look for:
+- coverage: did the pack look at the whole scope for this angle, or only the first files;
+- spot-check a few findings yourself: open the code at `where` and run the scenario in your head;
+- whether the confirmations convince: a `confirmNote` that restates the claim, or shows no code it read, is not a confirmation;
+- severities that are too high or too low.
 
-Give the result only with `verdict({ pack, approved, notes })`. A rejection carries a numbered list. After a second rejection, ask the user: stop and ask, with a PushNotification.
+Give the result only with `verdict({ pack, approved, notes })`. A rejection carries a numbered list: each point names the finding or the gap, what is wrong and what to do. After a second rejection the result says to ask the user: stop and ask, with a PushNotification.
 
-If a pack says the project HEAD moved, register it again with `add_pack` (same name and arguments) and re-brief it with `tell_pack`.
+If a pack says the project HEAD moved (its `done` is refused), call `add_pack` again with the same name and arguments: the mod registers it on the new HEAD (status planned, name kept), then re-brief it with `tell_pack`. An approved pack is not registered again.
 
-## Finish without fix
+Answers to a pack's questions, re-briefs and extra work go with `tell_pack({ pack, text })`, not SendMessage.
 
-When every flow is approved, write `docs/qa/<topic>/overview.md` yourself: per flow green or red, then the confirmed faults by severity (critical first), each with the flow, the steps and the screenshot path, then the rejected findings in a line each. Give the user the overview and follow Finish in the alpha skill.
+## Finish
 
-## Fix and retest (with `fix`)
+When every pack is approved, write `docs/audit/<topic>/overview.md` yourself: the confirmed findings by severity (critical first), each with where, scenario and which angle; then the rejected findings (not confirmed or refuted) in a line each.
 
-1. Group the confirmed faults of medium and higher into build packs (about three big tasks per pack at most), as in the alpha skill: worktree, brief, `verify` where the project has tests, the normal review. Their brief says: do not use Claude in Chrome. Low faults stay in the overview.
-2. When a fix is approved, check that `git -C <worktree> rev-parse HEAD` is the approved commit. Then install and build in that worktree as the project needs (a fresh worktree has no `node_modules`, build output or untracked env files), and start the app from it on a temporary port. The port must not be in the user's port list and must be free; check before starting. Note the server's process id.
-3. Register a retest pack in the project root, not in the worktree (the report must outlive the worktree): `add_pack({ name: <flow>-retest-<n>, kind: 'check', cwd: <project root>, report: 'docs/qa/<topic>/<flow>-retest-<n>.md', evidence: 'screens', model })`. Its brief (`<pack>` = `<flow>-retest-<n>`) is the same flow against the temporary URL, plus the fix commit. One retest at a time, and no other Chrome user while it runs. While a retest runs against a build pack's worktree, give that build pack no new work.
-4. Green (no confirmed faults) means the flow is done. Red means a new fix round on the same build pack, then a new retest with the next `<n>`. After 3 rounds for one flow, ask the user.
-5. Stop the temporary server yourself once its retest is approved, and check that the port is free again.
-
-Each fix is retested on its own; there is no integration branch, and merging waits for the user. Add the retests to `overview.md`, then follow Finish in the alpha skill (`stop_run`, cleanup, one summary). Do not commit or push unless the user asks.
-
-At finish, and when you stop or escalate early, tell the user in one line that a pack may have left a Chrome tab or window open (after a handover or a crash it cannot close it), and stop every temporary server you started.
+Without `fix`, stop there: give the user the overview. With `fix`, group the confirmed findings of severity medium and higher into build packs (about three big tasks per pack at most), each with `verify` and the normal review of the alpha skill. Low findings stay in the overview. Then follow Finish in the alpha skill (`stop_run`, cleanup, one summary to the user). Do not commit or push unless the user asks.
 
 ## Handover
 
-As in the sniff skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.
+The old alpha, once the new tab is open, ends its turn and answers nothing more about the run (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
+
+A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it from the project root the same way (brief written to `briefs/<angle>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <angle> run <run-id>`, followed by: read the handover file and continue; do not redo finished findings.

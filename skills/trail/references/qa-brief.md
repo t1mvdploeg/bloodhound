@@ -1,5 +1,7 @@
 # QA brief
 
+`<dir>` is the report folder the alpha gives you (the folder of your `report`); every path below sits in it.
+
 One brief per qa pack: a flow pack (`<pack>` = `<flow>`) or a retest pack (`<pack>` = `<flow>-retest-<n>`). `<pack>` names the marker and every path; `<flow>` only names the steps. The FIRST line is the marker and must be exactly this, nothing before it:
 
 ```
@@ -25,15 +27,15 @@ Walk the whole flow. If a fault blocks a step, note it and try the obvious way a
 
 ## Screenshots
 - Take one with the `computer` tool, action `screenshot`, `save_to_disk: true`. It is saved as a JPEG under the temp folder, and the result gives the path.
-- Copy it with a shell command to `docs/qa/<topic>/<pack>/<nn>-<step>.jpg` (`<nn>` = 01, 02, ...). The Write tool cannot write images. `done` only accepts images inside `docs/qa/<topic>/`, never the temp path.
+- Copy it with a shell command to `<dir>/<pack>/<nn>-<step>.jpg` (`<nn>` = 01, 02, ...). The Write tool cannot write images. `done` only accepts images inside `<dir>/`, never the temp path.
 - Take at least one per step that matters, and always one of the end state or of the fault.
 
 ## What is a finding
 A finding is something a user would notice: an error, a wrong value, a step that does not work, something missing that the flow promises, or a layout that hides what is needed. Each finding has the steps, what you expected, what you saw, and the screenshot. No findings of taste, and no "might be".
 
 ## Files to write
-- `docs/qa/<topic>/<pack>.md`: the report. The URL, width, each step with what you saw and its screenshot path, then the findings.
-- `docs/qa/<topic>/<pack>.findings.json`, exactly this shape:
+- `<dir>/<pack>.md`: the report. The URL, width, each step with what you saw and its screenshot path, then the findings.
+- `<dir>/<pack>.findings.json`, exactly this shape:
 
 ```json
 {
@@ -44,7 +46,7 @@ A finding is something a user would notice: an error, a wrong value, a step that
       "title": "...",
       "where": "<flow>/step <n>",
       "severity": "low|medium|high|critical",
-      "evidence": "docs/qa/<topic>/<pack>/03-total.jpg",
+      "evidence": "<dir>/<pack>/03-total.jpg",
       "scenario": "steps → what went wrong, and what was expected",
       "confirmed": true,
       "confirmNote": "what the confirmer saw"
@@ -58,7 +60,7 @@ A finding is something a user would notice: an error, a wrong value, a step that
 ## Confirm every finding
 Confirm only after you have walked the whole flow. Do not use Chrome yourself while a pup runs. Start one pup (Opus 5.5) per finding, **one after another**: one browser, one clicker. Give it only this prompt:
 
-> Load the Claude in Chrome tools with ToolSearch and call tabs_context_mcp with createIfEmpty true. Work in a tab of your own at <url>, at <width> (do not resize), touch no other tab and trigger no dialogs. Do these steps: <steps>. Expected: <expected>. Say whether the fault holds and what you saw. Take a screenshot with save_to_disk true, copy it with a shell command to docs/qa/<topic>/<pack>/<id>-confirm.jpg, and close every tab you opened. You do not get the finder's reasoning.
+> Load the Claude in Chrome tools with ToolSearch and call tabs_context_mcp with createIfEmpty true. Work in a tab of your own at <url>, at <width> (do not resize), touch no other tab and trigger no dialogs. Do these steps: <steps>. Expected: <expected>. Say whether the fault holds and what you saw. Take a screenshot with save_to_disk true, copy it with a shell command to <dir>/<pack>/<id>-confirm.jpg, and close every tab you opened. You do not get the finder's reasoning.
 
 Set `confirmed` to true only when the pup says it holds; put what it saw in `confirmNote`. A finding the pup does not see: set `confirmed` to false and keep its note.
 
@@ -68,12 +70,12 @@ If a pup start is refused for maxPups, wait until one finishes, then start the n
 Never `sleep` to wait: pups report back and you are woken when they end. Questions go to `ask_alpha`, never to the user. Do not stop to ask whether to go on.
 
 ## Limits
-Read-only on the code: no edits, no commits, no push, no installs, no spending money. Write only in `docs/qa/<topic>/` (your report, your findings file, your screenshots) and the handover file at your context limit. Do not start or stop servers: the alpha runs the app. If it is not listed here, ask via `ask_alpha`.
+Read-only on the code: no edits, no commits, no push, no installs, no spending money. Write only in `<dir>/` (your report, your findings file, your screenshots) and the handover file at your context limit. Do not start or stop servers: the alpha runs the app. If it is not listed here, ask via `ask_alpha`.
 
 ## How to sign off
 Call the `done` tool yourself (the user's `/bloodhound-done` passes no screenshots) with `done({ summary, evidence, screens })`:
 - summary: the flow's result in a few lines; for a retest, the fix commit;
 - evidence: the paths of both files, how many findings and how many confirmed;
-- screens: the screenshot paths in `docs/qa/<topic>/<pack>/`. Always pass them, also when the flow is clean.
+- screens: the screenshot paths in `<dir>/<pack>/`. Always pass them, also when the flow is clean.
 
 `done` is refused while the findings file has gaps, while a screenshot is missing or outside the report folder, while fewer pups were started than there are findings, or when the project HEAD moved; the reply says which. Fix it and call again. At the context limit, close your tabs, put the window size back, write the handover file (which step you are on) and call `handover({ path })`.
