@@ -46,7 +46,7 @@ claude plugin install bloodhound@bloodhound
 
 The first asks a short round of questions, then plans, splits big goals into packs and reviews each one. The second runs an investigation instead of a build.
 
-One of the questions is whether `worktree.bgIsolation` may be `none` for the run. With it on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes. On yes the alpha sets it in the project's `.claude/settings.local.json` and restores it at the end; on no it starts no build packs (a research run starts none at all).
+One of the questions is whether `worktree.bgIsolation` may be `none` for the run. With it on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes. On yes the alpha sets it in the project's `.claude/settings.local.json` and restores it at the end; on no it starts no build packs (research and audit runs start none at all).
 
 ## Commands
 
@@ -54,6 +54,8 @@ One of the questions is whether `worktree.bgIsolation` may be `none` for the run
 | --- | --- |
 | `/bloodhound:alpha [goal \| resume <run-id>]` | Start a run, or continue one in a fresh alpha |
 | `/bloodhound:research <question>` | Start a research run |
+| `/bloodhound:audit [all \| pr <nr> \| <base>..<head>] [fix]` | Review a branch, PR or repo with read-only sessions, each from one angle; every finding is confirmed by a second look |
+| `/bloodhound:variants <goal>` | Build up to 3 design variants side by side, with screenshots, filed as a round in the mockup gallery |
 | `/bloodhound:profile [weeks]` | Build a local profile of how you decide, so the alpha can answer for you (default 8 weeks) |
 | `/bloodhound-status` | Show the state of the run and open the pane |
 | `/bloodhound-join [name]` | Make an open session a pack |
@@ -71,6 +73,8 @@ One of the questions is whether `worktree.bgIsolation` may be `none` for the run
 - **Questions.** A pack asks the alpha, not you. The alpha decides anything reversible; merges, deletions, money and real product decisions reach you as a push notification.
 - **Stop gate.** A pack cannot simply stop. Until it has signed off, the mod sends it back to its brief.
 - **Verdicts.** The alpha approves or rejects only through a tool that pins the reviewed commit. A later commit needs a new sign-off.
+- **Test gate.** A pack with a test command must sign off with that command's result on the signed commit; the alpha reruns it on the pinned commit before approving.
+- **Evidence gate.** A pack that must show screens cannot sign off without readable screenshots.
 - **Heartbeat.** A timer in the mod, not a model, flags a pack silent for 30 minutes.
 - **Limits.** A pack hands over to a fresh session at 40% context. From 85% of the five-hour usage window no new packs start; at 95% the run pauses until the reset.
 - **Finish.** You get one summary. Merging waits for your yes; it never pushes.
@@ -95,6 +99,6 @@ State lives in `~/.claude/bloodhound/`; delete it when you no longer need old ru
 
 ## Status
 
-Pre-release (0.2.1). MIT license. Expect rough edges.
+Pre-release (0.3.0). MIT license. Expect rough edges.
 
 Reference for the agents (tools, messages, run folder): [docs/reference.md](docs/reference.md)

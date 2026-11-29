@@ -8,13 +8,13 @@ For people who read the code or debug a run. The README covers what you type; th
 | --- | --- | --- |
 | alpha tool | `start_run({ goal, mandate, criteria, decisions, limits? })` | Create a run and become its alpha |
 | alpha tool | `resume_run({ id })`, `stop_run()` | Take over or end a run |
-| alpha tool | `add_pack({ name, kind, cwd, dependsOn?, fields?, report? })` | Register a pack before it starts |
+| alpha tool | `add_pack({ name, kind, cwd, dependsOn?, fields?, report?, model?, verify?, evidence? })` | Register a pack before it starts. `model`: the model the pack runs on (shown in the pane). `verify`: the exact test command; the pack must run it and the alpha reruns it. `evidence: 'screens'`: the pack must hand in screenshots. Kind `check`: see Check packs |
 | alpha tool | `tell_pack({ pack, text })` | Message a pack (answers, re-briefs, extra work). The text is stored in the pack file and shown in the pack's rules as `Last message from the alpha:` (a peer message could be forged); it stays valid after a handover |
-| alpha tool | `verdict({ pack, approved, notes, commit?, piece? })` | Approve or reject (with `piece`: a checkpoint). A whole approval of a build pack needs `commit`: the full hash, equal to the commit the pack signed off with, or it is refused. It also checks the pack's worktree HEAD (read from the `.git` files): if it is not that commit, or cannot be read, the approval is refused |
+| alpha tool | `verdict({ pack, approved, notes, commit?, piece?, tests? })` | Approve or reject (with `piece`: a checkpoint). `tests: { commit, passed, summary }` is the alpha's own run of the pack's `verify` command on the pinned commit; approving a pack with `verify` is refused without it. A whole approval of a build pack needs `commit`: the full hash, equal to the commit the pack signed off with, or it is refused. It also checks the pack's worktree HEAD (read from the `.git` files): if it is not that commit, or cannot be read, the approval is refused |
 | pack tool | `ask_alpha({ question })` | Ask the alpha a question |
 | pack tool | `baseline({ command, summary })` | Record the test baseline |
 | pack tool | `checkpoint({ piece, evidence, commit? })` | Report a finished piece (`commit` required for build packs; the full hash) |
-| pack tool | `done({ summary, evidence, commit? })` | Sign off for review. `commit` (the full hash from `git rev-parse HEAD`) is required for build packs; research packs omit it |
+| pack tool | `done({ summary, evidence, commit?, tests?, screens? })` | Sign off for review. `tests: { command, commit, passed, summary }` is required when the pack has `verify`: same command, the signed commit, `passed` true. `screens: string[]` (paths) is required, and the files must exist and be non-empty (checked with stat, so files over 4 MiB pass), when the pack has `evidence: 'screens'`. `commit` (the full hash from `git rev-parse HEAD`) is required for build packs; research packs omit it |
 | pack tool | `handover({ path })` | Hand the pack over to a fresh session |
 
 ## Messages
@@ -65,3 +65,28 @@ State lives in `~/.claude/bloodhound/runs/<run-id>/`. Defaults (`packHandoverAt`
 ## Research mode in detail
 
 `/bloodhound:research <question>` uses the same machinery for investigation instead of building. After an intake it starts one pack per domain (at most 3), each with up to 4 pups searching in parallel across the web and your own files; no browser. Each domain agrees on the fields every item needs, and a pack cannot sign off while a field is missing, a value has no source, or "not found" lacks what was tried. The alpha reviews coverage for at most two rounds. Each domain gets a report with a `.sources.json` next to it, plus an `overview.md`, in `docs/research/<topic>/` of your project.
+
+## Check packs and findings
+
+Kind `check` is a read-only pack for audits. `add_pack` needs a relative `report` ending in `.md` in a folder of its own (stored with `/`; not the project root; every segment is a plain name: letters, digits, `_`, `-`, `.`, space, no leading dot, no trailing dot or space, no `~` or `:`, so never `.git` or `.claude`), and a `cwd` that is a plain local folder (no UNC, `\\?\`, `..` or shell characters); there is no worktree. `verify` is refused on any kind but build. A second `add_pack` with the name of a check pack that is not approved registers it again (new starting HEAD, pup count restarts, a live pack stays working, name kept; refused when the old pack had a HEAD and the new one cannot be read). The pack is adopted by the first line of its brief: `bloodhound pack <name> run <run-id>`. It writes only inside its report folder (UNC, drive-relative and any path with a `..` segment are refused, as is any segment that breaks the plain-name rule above; a path like `\dir` lands on the cwd's drive) and may not run commit-capable git commands (also through `Monitor`). `done` is refused while `<report>.findings.json` has gaps, while fewer pups were started since the (re-)registration than there are findings, when the project HEAD moved since `add_pack`, or when that HEAD cannot be read. Its screenshots come from `items[].evidence` (the `screens` argument is ignored). The user's `/bloodhound-done` goes through the same gates, so it is refused for packs with `verify` or `evidence` until they are met. A check pack is escalated after 2 rejections, like research.
+
+Findings file (at most 10 items):
+
+| Field | Meaning |
+| --- | --- |
+| `scope` | What was checked |
+| `items[].id`, `title` | Short identifier and title |
+| `items[].where` | File and line |
+| `items[].severity` | `low`, `medium`, `high` or `critical` |
+| `items[].evidence` | What shows it |
+| `items[].scenario` | How it goes wrong |
+| `items[].confirmed` | `true` when a second look (a pup) agreed |
+| `items[].confirmNote` | What that second look found |
+
+## Log
+
+`<run folder>/log.md` has one line per event: `add_pack`, `done`, `checkpoint`, `verdict`, `tell_pack` (not its text), `ask_alpha`, `handover` and `stop`. The pane closes after `stop` and shows each pack's model.
+
+## Skills
+
+`/bloodhound:audit [all | pr <nr> | <base>..<head>] [fix]` runs check packs over a diff, a PR or the repo (see `skills/audit/SKILL.md`). `/bloodhound:variants <goal>` runs one build pack per design variant with `evidence: 'screens'` (see `skills/variants/SKILL.md`). The alpha skill asks for a model per role at intake, gives a weight line, accepts a goal that is a file path, and finishes like a wrap-up: handoff, which `.md` files were updated, state in five lines.
