@@ -1,16 +1,4 @@
-```
-            ████████▄
-            █████▄▄█████████
-               ▄▄▄ █████████
-              ████ ███▀ ▀█
-             █████ ███▄▄▄
-            █████▀ ▀▀███▀
-            ███▀      ▀
-
-░█▀▄░█░░░█▀█░█▀█░█▀▄░█░█░█▀█░█░█░█▀█░█▀▄
-░█▀▄░█░░░█░█░█░█░█░█░█▀█░█░█░█░█░█░█░█░█
-░▀▀░░▀▀▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀░
-```
+<img src="assets/logo.png" alt="bloodhound: a block-art hound's head with a red ear above the word BLOODHOUND in block letters" width="400">
 
 [![ci](https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg)](https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -67,8 +55,8 @@ One of the questions is whether `worktree.bgIsolation` may be `none` for the run
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/alpha-pack-dark.svg">
-  <img alt="Diagram: you, the alpha with its heartbeat, three packs in their own worktrees with pups, the message loop and the stop gate." src="docs/alpha-pack-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagram-dark.png">
+  <img alt="Diagram: you, the alpha with its heartbeat, three packs in their own worktrees with pups, the message loop and the stop gate." src="assets/diagram-light.png" width="100%">
 </picture>
 
 - **Packs.** The alpha registers each pack before it starts. A build pack gets its own git worktree and branch, so packs never touch each other's files. A pack may start its own subagents (pups) to search, build or review in parallel.
