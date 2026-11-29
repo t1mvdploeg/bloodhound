@@ -26,7 +26,7 @@ Name a topic slug (for example `open-source-issue-trackers`). Reports go to `doc
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs x pups, Sonnet 5.5, roughly how many hours) and where it can stop. Caps: 3 packs at once, 4 pups per pack, 2 review rounds per pack. If the question needs more, ask the user first.
+Before starting, say in one line how heavy the run is (packs x pups, models per role, roughly how many hours) and where it can stop. Caps: 3 packs at once, 4 pups per pack, 2 review rounds per pack. If the question needs more, ask the user first.
 
 ## Start
 

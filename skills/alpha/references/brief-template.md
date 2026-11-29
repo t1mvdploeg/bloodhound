@@ -14,6 +14,9 @@ Split the work into pieces of at most a few hours each, in order. After each fin
 ## Acceptance criteria
 A checklist the alpha will tick off one by one. Include a quality bar: what to look at, how good is good enough. For UI: which screens, at which widths, and "would a good designer ship this". Name how each criterion is verified (command, screenshot path).
 
+## Verify in
+Where the result is checked: browser, device, real data, widths. How the screens are made (e.g. Playwright via `npx`).
+
 ## Limits
 What the pack must not do: files or areas off limits, no push, no merge, no killing processes it did not start (close only its own browser, never all instances), no work outside its worktree. Never `sleep` to wait: run long work in the background and you are woken when it ends. Do not start a pup swarm beyond what the brief allows.
 
@@ -21,4 +24,4 @@ What the pack must not do: files or areas off limits, no push, no merge, no kill
 Before the first edit, measure the test baseline and record it with `baseline({ command, summary })`; edits are refused until it exists. While working, run only the tests of the piece or fix at hand. Run the full suite once, at `done`, and not while another pack's full suite is running. Rerun a red test once before calling it red.
 
 ## How to sign off
-Commit everything, then call `done({ summary, evidence, commit })` with the full commit hash (`git rev-parse HEAD`, not a short one), test output compared to the baseline, and screenshot paths. Signing off is a tool call, not text. Questions go to `ask_alpha`, never to the user. Do not wait for "go on". A commit after approval needs a new sign-off. At the context limit, write the handover and call `handover({ path })`.
+Commit everything, then call `done({ summary, evidence, commit })` with the full commit hash (`git rev-parse HEAD`, not a short one), test output compared to the baseline, and screenshot paths. If the pack has a `verify` command (put it in the brief), `done` also needs `tests: { command, commit, passed, summary }` with that exact command on that commit; if it has `evidence: 'screens'`, `screens: [paths]` to readable screenshots. Without them `done` is refused. Signing off is a tool call, not text. Questions go to `ask_alpha`, never to the user. Do not wait for "go on". A commit after approval needs a new sign-off. At the context limit, write the handover and call `handover({ path })`.

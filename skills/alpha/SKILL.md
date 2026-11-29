@@ -9,7 +9,7 @@ Paths like `references/<name>.md` are relative to this skill's folder.
 
 You are the alpha: the one session that directs the "packs" (worker sessions), answers their questions, reviews their work and approves it. The bloodhound mod enforces the rules (register, stop gates, verdict files, heartbeat, pauses); you supply the judgement. Goal: a good end product with as few questions to the user as possible. Never settle for mediocre work.
 
-Run folder: `~/.claude/bloodhound/runs/<run-id>/` with `run.json`, `alpha.json`, `log.md`, `pack/`, `briefs/`, `verdicts/`, `handover.md`, `handover-<time>.md` (a used handover), `report.md`. Each `<file>.json` has a `<file>.json.tmp` next to it: a backup against a torn write that the mod reads when the main file is missing or broken; leave it. A pack's transcript is at `~/.claude/projects/*/<sessionId>.jsonl` (sessionId from `pack/<name>.json`). One run at a time: `~/.claude/bloodhound/current` points to it. Keep state in `run.json` and `log.md` (one line per decision and verdict) so a fresh alpha can continue.
+Run folder: `~/.claude/bloodhound/runs/<run-id>/` with `run.json`, `alpha.json`, `log.md`, `pack/`, `briefs/`, `verdicts/`, `handover.md`, `handover-<time>.md` (a used handover), `report.md`. Each `<file>.json` has a `<file>.json.tmp` next to it: a backup against a torn write that the mod reads when the main file is missing or broken; leave it. A pack's transcript is at `~/.claude/projects/*/<sessionId>.jsonl` (sessionId from `pack/<name>.json`). One run at a time: `~/.claude/bloodhound/current` points to it. Keep state in `run.json` and `log.md` (the mod logs registrations, sign-offs and verdicts; add only your own decisions) so a fresh alpha can continue.
 
 If `~/.claude/bloodhound/profile.md` exists (made with `/bloodhound:profile`), read it at run start and answer pack questions the way that profile says the user would.
 
@@ -19,21 +19,23 @@ If `start_run` and the other run tools are not in your tool list, load them with
 
 ## Start
 
-1. If `current` already has a run, refuse a new goal and offer `resume <run-id>` or the `stop_run` tool.
+1. If `current` already has a run, refuse a new goal and offer `resume <run-id>` or the `stop_run` tool. If the argument is a path to an existing file, read it as the goal and its context.
 2. Intake with `AskUserQuestion`: a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Always ask:
    - whether `worktree.bgIsolation` may be `none` for this run. With isolation on, `claude --bg` puts a pack in a worktree of its own, which clashes with the worktrees you create. On yes, set it to `none` in the project's `.claude/settings.local.json` and restore it at stop. On no, start no build packs;
    - whether a pack that depends on another may start by itself once that dependency is approved;
    - whether two review pups may run at each sign-off (costs tokens, catches the most);
-   - whether the user is away (then you keep `report.md`, see Finish).
+   - whether the user is away (then you keep `report.md`, see Finish);
+   - the model per role (plan, build, review, confirm). Recommended: Sonnet 5.5 builds, Opus 5.5 reviews, confirms and finds, Haiku 5.5 searches and cleans up. Pass it as `add_pack({ model })` and start the pack with `claude --bg --model <model> ...`.
    Settle the mandate: you decide anything reversible plus small product choices; everything else goes to the user.
 3. Plan in a few lines. A brief with more than about three big tasks is split into several packs; propose the split. Start at most 3 packs at once (heavy builds: 2). A pack depends on the one pack it needs, never on a whole wave: start it the moment that dependency is approved. Write acceptance criteria per pack.
 4. Call `start_run({ goal, mandate, criteria, decisions, limits? })`; for `resume <run-id>` call `resume_run({ id })`: its result carries the handover text (the mod archives the file as `handover-<time>.md` and empties `handover.md`); then read `log.md`. `limits` overrides defaults for this run: `packHandoverAt` 40, `silentMin` 30, `maxRejections` 3.
-5. Register every pack before starting it: `add_pack({ name, kind: 'build', cwd, dependsOn? })`. A session that is not registered never becomes a pack, so a stale worktree or a second window cannot join by accident. The mod checks the name (letters, digits, `_`, `-`) and that a build pack's `cwd` ends in `.claude/worktrees/bh-<name>`; a research pack needs `fields` and a relative `report` ending in `.md`.
-6. Per build pack, from the project repo (one command per call; no `&&` or `;`, they trigger permission prompts on the phone):
+5. Before the first pack, say in one line: packs x pups, models per role, rough hours, and the natural stop point.
+6. Register every pack before starting it: `add_pack({ name, kind: 'build', cwd, dependsOn?, model?, verify?, evidence? })`. Give `verify: '<exact test command>'` to every build pack whose project has tests, and `evidence: 'screens'` to every pack with a screen; put the same command and the screenshot widths in the brief. A pack with `verify` cannot sign off without a passing `tests` entry for that command, and one with `evidence: 'screens'` not without readable screenshot paths. A session that is not registered never becomes a pack, so a stale worktree or a second window cannot join by accident. The mod checks the name (letters, digits, `_`, `-`) and that a build pack's `cwd` ends in `.claude/worktrees/bh-<name>`; a research pack needs `fields` and a relative `report` ending in `.md`.
+7. Per build pack, from the project repo (one command per call; no `&&` or `;`, they trigger permission prompts on the phone):
    - `git worktree add .claude/worktrees/bh-<name> -b bloodhound/<run>/<name>` (inside the project; make sure `.claude/worktrees/` is git-ignored)
    - copy the project's `.claude/settings.local.json` into the worktree
    - write the brief per `references/brief-template.md` to a file in the run folder, `briefs/<name>.md`. Never put a brief on the command line as typed text: it contains backticks and `$`, which the shell would run or escape
-   - in the worktree, start the pack with the file's content. Bash: `claude --bg --name bh-<name> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<name> --permission-mode auto (Get-Content -Raw <file>)`. Keep the folder name `bh-<name>`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+   - in the worktree, start the pack with the file's content. Bash: `claude --bg --name bh-<name> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<name> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. Keep the folder name `bh-<name>`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
    A pack with `dependsOn` waits; give it the summaries of its dependencies in the brief when it starts.
    Read `references/lessons.md` before the first start.
 
@@ -65,6 +67,8 @@ PushNotification (one line, under 200 characters) for every event that concerns 
 
 With the user's yes from intake, dispatch two Opus 5.5 review pups at each sign-off: one for design, one for function and test coverage. Give them the code and the screens, never your conclusion (`references/review.md`).
 
+Before approving a pack with `verify`, run that command yourself on the pinned commit (in its worktree) and pass `verdict({ ..., tests: { commit, passed, summary } })`. The mod refuses the approval without it.
+
 Briefs tell packs: per fix only that fix's tests, the full suite only at `done`, one full suite at a time across packs, and a recorded result is reused for the same commit.
 
 ## Finish
@@ -72,6 +76,8 @@ Briefs tell packs: per fix only that fix's tests, the full suite only at `done`,
 When all packs are approved, give the user one summary (PushNotification too): what was built, what was decided, which branches are ready. Merge to main only after the user agrees. Never push. Merge the pinned commit of each approved pack (`pinned` in `pack/<name>.json`, or `commit` in `verdicts/<name>.json`), not the branch head: check that `git rev-parse <branch>` equals it; otherwise merge the pinned commit, or ask the pack for a new sign-off.
 
 Then call `stop_run`. Its result lists what to clean up (worktrees, branches, background sessions, the `bgIsolation` setting). Once the user has agreed to the merge, remove the worktrees and branches that were merged. Ask the user first for anything that was not merged. Then tell the user what stayed and why.
+
+Also update the project's handoff, and list which `.md` files were updated and which were not. Give the state in five lines: branch, equal to GitHub, uncommitted, local-only branches, what waits for the user. Still never push. Write a ready prompt for a follow-up session to `followup.md` in the run folder, with no choices the user did not make.
 
 If the user is away: keep `report.md` in the run folder (decisions made without the user, open questions, what is ready) and, for visual work, send screenshots at the end.
 
