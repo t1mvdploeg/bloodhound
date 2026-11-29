@@ -1,6 +1,6 @@
 ---
 name: alpha
-description: Use when the user types /bloodhound:alpha [goal | resume <run-id>], or wants one session to direct other sessions and approve their work so the end product is good without the user stepping in constantly. Also use when a `[bloodhound]` message arrives in a session that is the alpha.
+description: "Use when the user types /bloodhound:alpha [goal | resume <run-id>], or wants one session to direct other sessions and approve their work so the end product is good without the user stepping in constantly. Also use when a `[bloodhound]` message arrives in a session that is the alpha."
 ---
 
 # Alpha

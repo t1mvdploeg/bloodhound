@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when the user types /bloodhound:research <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research run.
+description: "Use when the user types /bloodhound:research <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research run."
 ---
 
 # Research

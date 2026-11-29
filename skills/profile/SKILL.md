@@ -1,6 +1,6 @@
 ---
 name: profile
-description: Use when the user types /bloodhound:profile [weeks], or asks to build or refresh the profile of how they decide, so a bloodhound alpha can answer pack questions the way they would. Starts no run.
+description: "Use when the user types /bloodhound:profile [weeks], or asks to build or refresh the profile of how they decide, so a bloodhound alpha can answer pack questions the way they would. Starts no run."
 ---
 
 # Profile: build the user profile
