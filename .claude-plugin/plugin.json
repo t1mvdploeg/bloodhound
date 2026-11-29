@@ -1,7 +1,7 @@
 {
   "name": "bloodhound",
-  "version": "0.4.0",
-  "description": "One Claude Code session directs, checks and approves the work of your other sessions.",
+  "version": "0.4.1",
+  "description": "Sniffs out work that only looks done: one Claude Code session runs your other sessions and checks what they hand in.",
   "author": {
     "name": "Tim van der Ploeg"
   },

@@ -1,6 +1,6 @@
 {
   "name": "bloodhound",
-  "description": "bloodhound: one Claude Code session directs, checks and approves the work of your other sessions.",
+  "description": "bloodhound: sniffs out work that only looks done. One Claude Code session runs your other sessions and checks what they hand in.",
   "owner": {
     "name": "Tim van der Ploeg",
     "url": "https://github.com/t1mvdploeg"
@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "bloodhound",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "source": "./",
       "description": "One alpha session plans the work, starts pack sessions in their own worktrees, answers their questions and reviews their work before they may stop.",
       "homepage": "https://github.com/t1mvdploeg/bloodhound",
