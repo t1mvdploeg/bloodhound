@@ -5,7 +5,7 @@ import { summaryLine } from './rules'
 import { silent } from './heartbeat'
 import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from './runs'
 import { getRole } from './role'
-import { LOGO, NAME, NAME_STACKED } from './logo'
+import { LOGO } from './logo'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -91,11 +91,10 @@ function Pane(W: number, H: number) {
 type PaneT = ReturnType<typeof Pane>
 
 function head(p: PaneT, sub?: string) {
-  p.logo(); p.blank()
-  const name = p.W >= len(NAME[0]!) ? NAME : NAME_STACKED  // the one-line word is 40 columns; narrower panes stack it
-  const w = Math.max(...name.map(len)), off = Math.floor((p.W - w) / 2)
-  // ▉ leaves a seam between blocks and ⣿ is a coarse dot grid: the closest a terminal gets to the reference rendering
-  for (const line of name) { [...line].forEach((ch, i) => { if (ch !== ' ') p.put(p.r, off + i, ch === '█' ? '▉' : ch === '░' ? '⣿' : ch, { fg: ch === '░' ? K.mid : '#f0f2f5' }) }); p.r++ }
+  if (p.W >= 40) { p.logo(); p.blank() }  // the hound is 38 columns; a narrower pane shows only the name
+  // The name is one line of text, so the pane keeps its rows for the run: BLOOD in the red of the trail.
+  const off = Math.floor((p.W - 19) / 2)
+  p.put(p.r, off, 'B L O O D', { fg: K.red, bold: true }); p.put(p.r++, off + 10, 'H O U N D', { fg: K.hi, bold: true })
   if (sub) p.center(p.r++, sub, { fg: K.dim })
   p.blank()
 }

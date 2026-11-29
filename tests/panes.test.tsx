@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
 import { alphaLines, packLines, statusWord, paneWord, plain, refresh, openPanes } from '../hooks/lib/panes'
-import { LOGO, NAME, NAME_STACKED } from '../hooks/lib/logo'
+import { LOGO } from '../hooks/lib/logo'
 import { newPack } from '../hooks/lib/runs'
 
 const alpha = { sessionName: 'a', heartbeat: '', contextPct: null, usage: { fiveHour: 62, week: 41, resetsAt: null }, paused: null }
@@ -98,24 +98,20 @@ test('alpha pane: run section fits the run name, sums the cost and hides usage w
   expect(n).toContain('  elapsed  2h 05m')
 })
 
-test('header: the head, then the pagga name, dots grey and letters bright', () => {
+test('header: the hound, then the name on one line with BLOOD red', () => {
   const l = alphaLines(v(), t0)
   const rows = plain(l)
-  expect(rows[0]!.trim()).toBe('████████▄')
-  expect(l[0]!.at(-1)).toEqual(['████████▄', '#d1d9e0'])
+  expect(rows[0]!.trim()).toBe(LOGO[0]!.map(([t]) => t).join('').trim())
   const n = LOGO.length + 1
-  const drawn = (x: string) => x.replace(/█/g, '▉').replace(/░/g, '⣿')
-  expect(rows.slice(n, n + 3)).toEqual(NAME.map(drawn))  // 40 columns: the one-line word, edge to edge
-  const runs = l[n]!
-  const col = (c: string) => runs.filter((r) => r[1] === c).map((r) => r[0]).join('')
-  expect(col('#8b949e').replace(/⣿/g, '')).toBe('')
-  expect(col('#f0f2f5')).not.toContain('⣿')
+  expect(rows[n]!.trim()).toBe('B L O O D H O U N D')
+  expect(l[n]!.filter((r) => r[1])).toEqual([['B L O O D', '#f85149', true], ['H O U N D', '#e6edf3', true]])
+  expect(rows[n + 1]).toBe('')  // one row for the name, then the run
 })
 
-test('header: under 40 columns the name stacks BLOOD over HOUND', () => {
+test('header: under 40 columns only the name, no hound', () => {
   const rows = plain(alphaLines(v(), t0, 30))
-  const n = LOGO.length + 1
-  expect(rows.slice(n, n + 6).map((x) => x.trim())).toEqual(NAME_STACKED.map((x) => x.replace(/█/g, '▉').replace(/░/g, '⣿')))
+  expect(rows[0]!.trim()).toBe('B L O O D H O U N D')
+  expect(plain(alphaLines(v(), t0, 24))[0]!.trim()).toBe('B L O O D H O U N D')
 })
 
 test('narrow pane (30 columns): shorter status words, margin 1, nothing wider than the pane', () => {
@@ -136,8 +132,8 @@ test('the run line drops the date and time the run id starts with', () => {
 test('pack pane: status, baseline, last verdict, cost and the stop line at the bottom', () => {
   const x = pk('talen', { status: 'review', contextPct: 22, updatedAt: at(3), baseline: { command: 'npm test', summary: '41 passed, 0 failed', at: '' }, pinned: 'a3f9c21abc', cost: cost(1.4, 3, ['claude-sonnet-5-5', 'claude-haiku-4-5-20251001']) })
   const verdicts = { talen: { pack: 'talen', approved: false, notes: '1) add a test for an empty list\n2) README example uses old flag', commit: null, piece: null, at: '', round: 1 } }
-  const l = plain(packLines(v({ role: 'pack', name: 'talen', packs: [x], verdicts }), t0, 40, 33))
-  expect(l).toHaveLength(33)
+  const l = plain(packLines(v({ role: 'pack', name: 'talen', packs: [x], verdicts }), t0, 40, 36))
+  expect(l).toHaveLength(36)
   expect(l).toContain('  ◐ in review                  ctx 22%')
   expect(l).toContain('    round 2 · sent 3 min ago')
   expect(l).toContain('  command  npm test')
@@ -238,10 +234,9 @@ test('without a role nothing is drawn in the pane or the band', async ($, on) =>
   await ui.unmount()
 })
 
-test('logo: the head fits the narrowest pane and keeps the ear red', () => {
+test('logo: the hound fits a 40-column pane, is plain ASCII and keeps the blood red', () => {
   const width = (l: [string, string | null][]) => l.map(([t]) => [...t].length).reduce((a, b) => a + b, 0)
-  expect(Math.max(...LOGO.map(width))).toBeLessThanOrEqual(16)
-  expect(Math.max(...NAME.map((n) => [...n].length))).toBe(40)
-  expect(Math.max(...NAME_STACKED.map((n) => [...n].length))).toBeLessThanOrEqual(30)
+  expect(Math.max(...LOGO.map(width))).toBeLessThanOrEqual(38)
+  expect(LOGO.flat().every(([t]) => /^[\x20-\x7e]*$/.test(t))).toBe(true)
   expect(LOGO.flat().map(([, c]) => c)).toContain('#f85149')
 })
