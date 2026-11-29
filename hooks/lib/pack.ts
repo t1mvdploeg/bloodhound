@@ -297,12 +297,15 @@ export async function onGate($: Dollar, e: any, next: any) {
   const isWrite = ['Edit', 'Write', 'NotebookEdit'].includes(e.tool)
   const m = isWrite || ['Bash', 'PowerShell', 'Monitor'].includes(e.tool) ? await me($) : null
   const p = m && (await readPack($, m.run, m.name))
+  // A pack session without a readable pack file has no gate and no status: writes fail closed.
+  if (isWrite && m && !p) return { deny: 'bloodhound: your pack file is missing; ask the alpha.' }
   if (p?.kind === 'check') {
     if (!isWrite) return NEW_COMMIT.test(String(e.command ?? '')) ? { deny: 'bloodhound: a check pack does not commit' } : next(e)
     const flat = (t: string) => t.split(String.fromCharCode(92)).join('/')
     const cwd = flat(String(p.cwd ?? '')), report = flat(String(p.report ?? ''))
     // UNC and drive-relative paths are never ours; a rooted path without a drive lands on the cwd's drive.
-    const n = flat(String(e.file_path ?? e.notebook_path ?? ''))
+    const raw = e.tool === 'NotebookEdit' ? e.notebook_path : e.file_path
+    const n = typeof raw === 'string' ? flat(raw) : ''
     const abs = !n || n.startsWith('//') || /^[A-Za-z]:(?!\/)/.test(n) ? null : /^[A-Za-z]:\//.test(n) ? n : n.startsWith('/') ? (/^[A-Za-z]:/.exec(cwd)?.[0] ?? '') + n : `${cwd}/${n}`
     // The report must sit in a folder of its own, inside the project: the project root is never open.
     const folder = report.includes('/') ? `${cwd}/${report.replace(/\/[^/]*$/, '')}` : ''

@@ -900,7 +900,7 @@ test('done without verify is unchanged', async () => {
 })
 
 // --- check pack
-const CHECK = { kind: 'check' as const, cwd: '/proj', report: 'docs/audit/x/bugs.md', status: 'working' as const, headAtStart: null }
+const CHECK = { kind: 'check' as const, cwd: '/proj', report: 'docs/audit/x/bugs.md', status: 'working' as const, headAtStart: 'a'.repeat(40) }
 const FIND = '/proj/docs/audit/x/bugs.findings.json'
 const finding = (id: string, extra: any = {}) => ({ id, title: 't', where: 'a.ts:1', severity: 'high', evidence: 'log', scenario: 's', confirmed: true, confirmNote: 'seen', ...extra })
 const doneCheck = (s: any, items: any[], extra: any = {}) => { s.files[FIND] = JSON.stringify({ scope: 'all', items }); return onDoneTool(s.$, { summary: 'S', evidence: 'E', ...extra }) }
@@ -968,19 +968,39 @@ test('gate: a check pack may not commit', async () => {
   expect((await onGate(s.$, { tool: 'Monitor', command: 'git commit -m x' }, pass)).deny).toBe('bloodhound: a check pack does not commit')
 })
 
+test('gate: a pack session whose pack file is missing cannot write (fail closed)', async () => {
+  for (const kind of ['build', 'research'] as const) {
+    const s = setup('pack', { kind })
+    delete s.files[`${DIR}/pack/p1.json`]
+    for (const tool of ['Edit', 'Write', 'NotebookEdit']) expect((await onGate(s.$, { tool, file_path: '/proj/a.ts' }, pass) as any).deny).toBe('bloodhound: your pack file is missing; ask the alpha.')
+    expect((await onGate(s.$, { tool: 'Read' }, pass) as any).deny).toBeUndefined()
+    expect((await onGate(s.$, { tool: 'Bash', command: 'ls' }, pass) as any).deny).toBeUndefined()
+  }
+})
+
+test('gate: a check pack reads the path field of its tool; an empty or non-string path is denied', async () => {
+  const s = setup('pack', CHECK)
+  const ok = '/proj/docs/audit/x/bugs.md'
+  expect((await onGate(s.$, { tool: 'NotebookEdit', file_path: ok }, pass)).deny).toContain('only writes')
+  expect((await onGate(s.$, { tool: 'Edit', notebook_path: ok }, pass)).deny).toContain('only writes')
+  expect((await onGate(s.$, { tool: 'Write', file_path: ok, notebook_path: '/proj/src/a.ts' }, pass)).deny).toBeUndefined()
+  for (const bad of ['', 5, null, {}, ['x']]) for (const tool of ['Edit', 'Write'])
+    expect((await onGate(s.$, { tool, file_path: bad }, pass)).deny).toContain('only writes')
+})
+
 test('done of a check pack', async () => {
   const s = setup('pack', { ...CHECK, cost: { usd: null, running: 0, pups: 2, models: [] } })
   expect((await onDoneTool(s.$, { summary: 'S', evidence: 'E' })).deny).toContain('findings file missing')
   expect((await doneCheck(s, [finding('F1', { title: '' })])).deny).toContain('F1: title missing')
   const few = setup('pack', { ...CHECK, cost: { usd: null, running: 0, pups: 1, models: [] } })
   expect((await doneCheck(few, [finding('F1'), finding('F2')])).deny).toContain('confirm each finding with its own pup (2 findings, 1 pup)')
-  s.files['/proj/.git/HEAD'] = 'b'.repeat(40)
+  s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   const moved = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 2, models: [] } })
   moved.files['/proj/.git/HEAD'] = 'b'.repeat(40)
   expect((await doneCheck(moved, [finding('F1')])).deny).toContain(`the project moved from ${'a'.repeat(40)} to ${'b'.repeat(40)} during the check`)
   moved.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   expect((await doneCheck(moved, [finding('F1')])).result).toContain('Signed off')
-  expect((await doneCheck(s, [finding('F1'), finding('F2')])).result).toContain('Signed off') // headAtStart null: no HEAD check, no commit needed
+  expect((await doneCheck(s, [finding('F1'), finding('F2')])).result).toContain('Signed off') // unmoved HEAD, no commit needed
 })
 
 test('done of a check pack: only pups since registration count (security 4, 7)', async () => {
@@ -988,18 +1008,20 @@ test('done of a check pack: only pups since registration count (security 4, 7)',
   expect((await doneCheck(s, [finding('a')])).deny).toContain('confirm each finding with its own pup')
 })
 
-test('done of a check pack: a set head that cannot be read is a gap (security 4)', async () => {
+test('done of a check pack: a head that cannot be read at done is a gap (security 4)', async () => {
   const s = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 1, models: [] } })
   expect((await doneCheck(s, [finding('F1')])).deny).toContain('- could not read the project HEAD')
 })
 
 test('done of a check pack with screens and no findings can sign off', async () => {
   const s = setup('pack', { ...CHECK, evidence: 'screens' })
+  s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   expect((await doneCheck(s, [])).result).toContain('Signed off')
 })
 
 test('done of a check pack with screens checks the evidence paths', async () => {
   const s = setup('pack', { ...CHECK, evidence: 'screens', cost: { usd: null, running: 0, pups: 1, models: [] } })
+  s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).deny).toContain('screenshot not found: shots/a.png')
   s.files['/proj/shots/a.png'] = 'x'
   expect((await doneCheck(s, [finding('F1', { evidence: 'shots/a.png' })])).result).toContain('Signed off')

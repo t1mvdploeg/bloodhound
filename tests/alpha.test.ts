@@ -249,7 +249,7 @@ test('add_pack: a check report is normalised and needs a folder of its own (C1)'
   const ok = { name: 'bugs', kind: 'check', cwd: '/p' }
   for (const report of ['a.md', './a.md', '.\\a.md', 'a\\..\\b.md', '.git/x.md', '.claude/x.md', 'docs/.git/x.md', 'docs\\.CLAUDE\\x.md', '\\a\\x.md', 'C:x\\y.md', 'C:\\x\\y.md', '//h/s/x.md'])
     expect((await onAddPack(setup().$, { ...ok, report })).deny).toContain('check pack needs a relative report ending in .md')
-  const s = setup()
+  const s = setup({ files: { '/p/.git/HEAD': SHA } })
   expect((await onAddPack(s.$, { ...ok, report: 'docs\\audit\\.\\x/bugs.md' })).result).toBe('Pack bugs registered.')
   expect(JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string).report).toBe('docs/audit/x/bugs.md')
 })
@@ -275,7 +275,7 @@ test('add_pack: re-registering a check pack keeps the old head when the new read
   const pk = () => JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string)
   s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'working', sessionId: 'sb', cost: { usd: null, running: 0, pups: 3, models: [] } })
   delete s.files['/p/.git/HEAD']
-  expect((await onAddPack(s.$, ok)).deny).toBe('bloodhound: could not read the project HEAD; fix it and register again.')
+  expect((await onAddPack(s.$, ok)).deny).toBe('bloodhound: a check pack needs a git project; could not read HEAD in /p.')
   expect(pk()).toMatchObject({ headAtStart: SHA, status: 'working' })
   s.files['/p/.git/HEAD'] = OTHER
   await onAddPack(s.$, ok)
@@ -305,6 +305,12 @@ test('add_pack: a check pack cwd must be a plain local folder', async () => {
 
 test('add_pack refuses an unknown evidence value', async () => {
   expect((await onAddPack(setup().$, { name: 'v', kind: 'build', cwd: WT('v'), evidence: 'video' })).deny).toBeTruthy()
+})
+
+test('add_pack: a check pack whose HEAD cannot be read is refused and not written', async () => {
+  const s = setup()
+  expect((await onAddPack(s.$, { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/a/bugs.md' })).deny).toBe('bloodhound: a check pack needs a git project; could not read HEAD in /p.')
+  expect(s.files[`${DIR}/pack/bugs.json`]).toBeUndefined()
 })
 
 test('add_pack logs the registration', async () => {

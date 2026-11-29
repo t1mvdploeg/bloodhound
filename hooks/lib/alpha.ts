@@ -247,7 +247,7 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   const again = old?.kind === 'check' && e.kind === 'check' && old.status !== 'approved'
   if (old && !again) return { deny: `bloodhound: pack ${name} is already registered.` }
   const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
-  if (again && old!.headAtStart && !headAtStart) return { deny: 'bloodhound: could not read the project HEAD; fix it and register again.' }
+  if (e.kind === 'check' && !headAtStart) return { deny: `bloodhound: a check pack needs a git project; could not read HEAD in ${e.cwd}.` }
   const fresh = newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, evidence: e.evidence ?? null, headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })
   await writePack($, run, again ? { ...old!, ...fresh, status: old!.sessionId ? 'working' : 'planned', sessionId: old!.sessionId, cost: old!.cost } : fresh)
   await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} pack ${name} ${again ? 're-' : ''}registered (${e.kind})`).catch(() => {})
