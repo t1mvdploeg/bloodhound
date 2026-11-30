@@ -1,6 +1,6 @@
 ---
 name: trail
-description: "Use when the user types /bloodhound:trail <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa run."
+description: "Use when the user types /bloodhound:trail <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa hunt."
 ---
 
 # Trail
@@ -9,7 +9,7 @@ Paths like `references/<name>.md` are relative to this skill's folder.
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of a qa run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to qa. A qa pack is a `check` pack with `evidence: 'screens'`: the mod refuses `done` while its findings file has gaps, while a finding's evidence is not a screenshot that exists, while fewer pups were started than there are findings, when a clean flow passes no screenshots, or when the project HEAD moved during the check. You review substance, not paperwork.
+You are the alpha of a qa hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to qa. A qa pack is a `check` pack with `evidence: 'screens'`: the mod refuses `done` while its findings file has gaps, while a finding's evidence is not a screenshot that exists, while fewer pups were started than there are findings, when a clean flow passes no screenshots, or when the project HEAD moved during the check. You review substance, not paperwork.
 
 ## Scope
 
@@ -28,13 +28,13 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the test account, if a flow needs one, and whether the user is logged in on that site in Chrome now (packs share Chrome's cookies, so they would act as that account). Prefer a local or staging app. Never a real account or real payment without the user saying so in this intake;
 - the screen widths: desktop (the Chrome window as it is) by default; mobile 390 only if asked;
 - the models: the flow pack and the confirm pups Opus 5.5 (finding faults is judgement work);
-- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
 Name a topic slug (for example `shop-2026-11`). Reports go to `docs/qa/<topic>/` in the project.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is: the number of flows, up to 10 findings per flow with one Opus 5.5 pup each, plus the fix and retest rounds with `fix`. Also say where the run can stop. There is one browser, so only one session uses Claude in Chrome at a time over the whole run: one flow or retest pack at a time, inside a pack the confirm pups one after another, and build packs never use Claude in Chrome (they check with tests; the retest checks the screen). Caps: 10 findings per flow, 2 review rounds per pack, 3 retest rounds per flow.
+Before starting, say in one line how heavy the hunt is: the number of flows, up to 10 findings per flow with one Opus 5.5 pup each, plus the fix and retest rounds with `fix`. Also say where the hunt can stop. There is one browser, so only one session uses Claude in Chrome at a time over the whole hunt: one flow or retest pack at a time, inside a pack the confirm pups one after another, and build packs never use Claude in Chrome (they check with tests; the retest checks the screen). Caps: 10 findings per flow, 2 review rounds per pack, 3 retest rounds per flow.
 
 ## Start
 
@@ -74,4 +74,4 @@ At finish, and when you stop or escalate early, tell the user in one line that a
 
 ## Handover
 
-As in the hunt skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.
+As in the nose skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.

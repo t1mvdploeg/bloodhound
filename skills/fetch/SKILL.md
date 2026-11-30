@@ -1,6 +1,6 @@
 ---
 name: fetch
-description: "Use when the user types /bloodhound:fetch <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research run."
+description: "Use when the user types /bloodhound:fetch <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research hunt."
 ---
 
 # Fetch
@@ -9,7 +9,7 @@ Paths like `references/<name>.md` are relative to this skill's folder.
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of a research run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to research. The mod refuses `done` while a field has no source, so you review coverage and contradictions, not the paperwork.
+You are the alpha of a research hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to research. The mod refuses `done` while a field has no source, so you review coverage and contradictions, not the paperwork.
 
 ## Intake
 
@@ -20,13 +20,13 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the fields every item needs, per domain (for example price, license, last release). Each field must be answerable with a source;
 - what to leave out;
 - when it is done (how many items, how deep);
-- `worktree.bgIsolation`: research packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: research packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
 Name a topic slug (for example `open-source-issue-trackers`). Reports go to `docs/research/<topic>/` in the user's project, never in a plugin repo.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs x pups, models per role, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 2 review rounds per pack. If the question needs more, ask the user first.
+Before starting, say in one line how heavy the hunt is (packs x pups, models per role, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 2 review rounds per pack. If the question needs more, ask the user first.
 
 ## Start
 
@@ -57,6 +57,6 @@ When every pack is approved, write `docs/research/<topic>/overview.md` yourself:
 
 ## Handover
 
-The old alpha, once the new tab is open, ends its turn and answers nothing more about the run (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
+The old alpha, once the new tab is open, ends its turn and answers nothing more about the hunt (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
 
 A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it from the project root the same way (brief written to `briefs/<domain>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <domain> run <run-id>`, followed by: read the handover file and continue; do not redo finished items.

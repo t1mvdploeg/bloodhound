@@ -1,11 +1,11 @@
 ---
 name: kennel
-description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | reset], or wants to see or set how many packs and pups bloodhound runs at once, or other bloodhound limits. Starts no run."
+description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | reset], or wants to see or set how many packs and pups bloodhound runs at once, or other bloodhound limits. Starts no hunt."
 ---
 
-# Kennel: the caps for new runs
+# Kennel: the caps for new hunts
 
-Goal: show or change `~/.claude/bloodhound/kennel.json`, the caps every new run starts with. The mod reads it once in `start_run`, checks it, and keeps the result in the run.
+Goal: show or change `~/.claude/bloodhound/kennel.json`, the caps every new hunt starts with. The mod reads it once in `start_run`, checks it, and keeps the result in the hunt.
 
 Shape: `{ "limits": { "maxPack": 6 }, "maxHeavy": 2 }`. Keep keys that are already in the file when you change another.
 
@@ -44,4 +44,4 @@ Ask for confirmation, then delete the file.
 
 ## Always say
 
-"Applies from the next run; a running run keeps its caps." The effective numbers of a run are in the `Caps:` line of `start_run` and `resume_run`.
+"Applies from the next hunt; a running hunt keeps its caps." The effective numbers of a hunt are in the `Caps:` line of `start_run` and `resume_run`.

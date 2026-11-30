@@ -1,6 +1,6 @@
 ---
 name: dig
-description: "Use when the user types /bloodhound:dig <target> [auto], or wants an app, binary, package or site reverse engineered by several sessions with REA (the reverse-engineer-anything skill): a sourced report per part, then optionally a rebuild from that report. Also use when a `[bloodhound]` message arrives in a session that runs a dig run."
+description: "Use when the user types /bloodhound:dig <target> [auto], or wants an app, binary, package or site reverse engineered by several sessions with REA (the reverse-engineer-anything skill): a sourced report per part, then optionally a rebuild from that report. Also use when a `[bloodhound]` message arrives in a session that runs a dig hunt."
 ---
 
 # Dig
@@ -9,7 +9,7 @@ Paths like `references/<name>.md` are relative to this skill's folder.
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of a dig run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. Phase 1 works like the `bloodhound:fetch` skill (research packs, every value with a source); phase 2 builds like the alpha skill (build packs with `verify`). This skill adds what is specific to reverse engineering.
+You are the alpha of a dig hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. Phase 1 works like the `bloodhound:fetch` skill (research packs, every value with a source); phase 2 builds like the alpha skill (build packs with `verify`). This skill adds what is specific to reverse engineering.
 
 ## Requirement
 
@@ -28,13 +28,13 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the fields per part: `what` (what it does), `where` (function, address, file or endpoint), `evidence` (the REA result it rests on), `confidence`, `openQuestions`; change them if the user wants something else;
 - `auto` or not, unless it was the last word;
 - the models: packs Opus 5.5 (reading decompiled code is judgement work), pups Sonnet 5.5;
-- `worktree.bgIsolation`: research packs need it set to `none`, as in the fetch skill. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: research packs need it set to `none`, as in the fetch skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
 Name a topic slug (for example `vendor-sync-v3`). Reports go to `docs/reverse/<topic>/` in the user's project.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (parts, pups, rebuild packs, roughly how many hours) and where it can stop: after the report. Packs that run heavy engines (Ghidra, IDA, full decompiling) count as heavy builds: at most `maxHeavy` of them at once (see the `Caps:` line of `start_run`; the mod does not enforce this, you do). Caps otherwise as in the fetch skill.
+Before starting, say in one line how heavy the hunt is (parts, pups, rebuild packs, roughly how many hours) and where it can stop: after the report. Packs that run heavy engines (Ghidra, IDA, full decompiling) count as heavy builds: at most `maxHeavy` of them at once (see the `Caps:` line of `start_run`; the mod does not enforce this, you do). Caps otherwise as in the fetch skill.
 
 ## Phase 1: the report
 
@@ -65,4 +65,4 @@ Add the rebuild (packs, commits, `verify` result) to `overview.md`, then follow 
 
 ## Handover
 
-As in the fetch skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished parts.
+As in the fetch skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished parts.

@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { usageAction, alphaAlive, isProgress, stopDecision, needsHandover, summaryLine, GATE_TEXT } from '../hooks/lib/rules'
+import { rollCost, costTotal, usageAction, alphaAlive, isProgress, stopDecision, needsHandover, summaryLine, GATE_TEXT } from '../hooks/lib/rules'
 import { newPack } from '../hooks/lib/runs'
 import type { PackFile, AlphaFile } from '../hooks/lib/types'
 
@@ -54,4 +54,19 @@ test('summaryLine', async () => {
   expect(summaryLine(ps, alpha(62, 41))).toBe('3 packs · 1 needs you · 5h 62% · week 41%')
   expect(summaryLine(ps, alpha(null, null))).toBe('3 packs · 1 needs you · usage –')
   expect(summaryLine(ps, null)).toBe('3 packs · 1 needs you · usage –')
+  expect(summaryLine([...ps, { ...ps[0]!, status: 'waiting', question: 'which db?' } as any], null)).toBe('4 packs · 2 need you · usage –')
+})
+
+test('rollCost: first reading starts before at 0', () => expect(rollCost(undefined, 1.5, 's1')).toEqual({ usd: 1.5, before: 0, session: 's1' }))
+test('rollCost: same session keeps before and takes the new usd', () =>
+  expect(rollCost({ usd: 1, before: 2, session: 's1' }, 1.4, 's1')).toEqual({ usd: 1.4, before: 2, session: 's1' }))
+test('rollCost: another session adds the old usd to before', () =>
+  expect(rollCost({ usd: 1, before: 2, session: 's0' }, 0.1, 's1')).toEqual({ usd: 0.1, before: 3, session: 's1' }))
+test('rollCost: a cost without session is adopted without adding', () =>
+  expect(rollCost({ usd: 4 }, 4.2, 's1')).toEqual({ usd: 4.2, before: 0, session: 's1' }))
+test('costTotal: before plus usd; null when nothing is known', () => {
+  expect(costTotal({ usd: 1.2, before: 0.8 })).toBe(2)
+  expect(costTotal({ usd: null, before: 2 })).toBe(2)
+  expect(costTotal({ usd: null })).toBe(null)
+  expect(costTotal(undefined)).toBe(null)
 })

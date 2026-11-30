@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.6.0-FA5252" alt="version 0.6.0">
+  <img src="https://img.shields.io/badge/version-0.7.0-FA5252" alt="version 0.7.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -33,12 +33,12 @@ Then, from a fresh session in your project:
 ```
 
 <p align="center">
-  <img src="assets/pane-run.png" alt="The alpha pane in a live run: one pack needs a decision, the other is approved, with context, cost and usage per run" width="316">
+  <img src="assets/pane-run.png" alt="The alpha pane in a live hunt: one pack needs a decision, the other is approved, with context, cost and usage per hunt" width="316">
 </p>
 
-<p align="center"><i>The alpha pane during a real run: one pack needs a decision, one is approved.</i></p>
+<p align="center"><i>The alpha pane during a real hunt: one pack needs a decision, one is approved.</i></p>
 
-## How a run goes
+## How a hunt goes
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagram-dark.png">
@@ -60,37 +60,39 @@ A prompt that says "check your work" is a request. These are code: they run in t
 - **Tests are rerun.** A pack with a test command signs off with its result; the alpha reruns it on the pinned commit before approving.
 - **Screens are required** when a pack must show its work: no screenshots, no sign-off.
 - **Silence is noticed.** A timer, not a model, flags a pack that has been quiet for 30 minutes.
-- **Limits are watched.** A pack hands over to a fresh session at 40% context. From 85% of the five-hour usage window no new packs start; at 95% the run pauses until the reset.
+- **Limits are watched.** A pack hands over to a fresh session at 40% context. From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
+- **Stop from the desk.** bloodhound-desk can stop a hunt; the alpha picks the request up within a tick, ends the hunt and tells you what to clean up.
+- **Cost includes the alpha.** The hunt cost is the packs plus the alpha, and it survives a handover.
 
 ## Commands
 
 | Start with | What it does |
 | --- | --- |
-| `/bloodhound:alpha [goal \| resume <run-id>]` | Build something, or continue a run in a fresh alpha |
+| `/bloodhound:alpha [goal \| resume <run-id>]` | Build something, or continue a hunt in a fresh alpha |
 | `/bloodhound:fetch <question>` | Sourced research: up to `maxPack` packs (default 3), one per domain; no value without a source |
-| `/bloodhound:hunt [all \| pr <nr> \| <base>..<head>] [fix]` | Code review by read-only packs, one angle each; every finding gets a second look |
+| `/bloodhound:nose [all \| pr <nr> \| <base>..<head>] [fix]` | Code review by read-only packs, one angle each; every finding gets a second look |
 | `/bloodhound:trail <url \| path> [flows] [fix]` | Test a site or app as a user in Claude in Chrome, one flow per pack, with screenshots |
 | `/bloodhound:dig <target> [auto]` | Reverse engineer an app or binary with REA: a sourced report per part, then a rebuild from that report on your yes |
-| `/bloodhound:sniff [all] [fix]` | Release check in one run: code review, a user test of the site, and your tests and leak check; one overview that says ready or not ready |
+| `/bloodhound:sniff [all] [fix]` | Release check in one hunt: code review, a user test of the site, and your tests and leak check; one overview that says ready or not ready |
 | `/bloodhound:litter <goal>` | Up to `maxPack` design variants side by side, with screenshots |
-| `/bloodhound:kennel [maxPack 6 maxPups 8 \| reset]` | Show or set the caps for packs and pups in new runs; starts no run |
-| `/bloodhound:scent [weeks]` | A local profile of how you decide, so the alpha can answer for you; starts no run |
+| `/bloodhound:kennel [maxPack 6 maxPups 8 \| reset]` | Show or set the caps for packs and pups in new hunts; starts no hunt |
+| `/bloodhound:scent [weeks]` | A local profile of how you decide, so the alpha can answer for you; starts no hunt |
 
-| During a run | What it does |
+| During a hunt | What it does |
 | --- | --- |
-| `/bloodhound-status` | Show the state of the run and open the pane |
+| `/bloodhound-status` | Show the state of the hunt and open the pane |
 | `/bloodhound-join [name]` | Make an open session a pack |
 | `/bloodhound-done [summary]` | Sign a pack off for review |
-| `/bloodhound-stop` | End the run and list what to clean up |
+| `/bloodhound-stop` | End the hunt and list what to clean up |
 
 With `fix`, confirmed findings of medium severity and up become build packs with the normal review; qa retests each fix until the flow is green.
 
 ## Good to know
 
 - **Requirements.** Claude Code 2.1.322 or newer with mods, `git`, and a project folder you have trusted (run `claude` there once). `/bloodhound:trail` (and `/bloodhound:sniff` with a site) also needs Claude in Chrome connected; `/bloodhound:dig` needs REA (the `reverse-engineer-anything` skill).
-- **Fresh session.** Start one after installing or updating: an old session keeps the previous version loaded. Until you start a run, the plugin does nothing.
-- **One setting.** The alpha asks whether it may set `worktree.bgIsolation` to `none` for the run, and restores it at the end. Left on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes; on no, an alpha run starts no build packs, and research, audit and qa runs start no packs at all.
-- **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon or dashboard. One run at a time.
+- **Fresh session.** Start one after installing or updating: an old session keeps the previous version loaded. Until you start a hunt, the plugin does nothing.
+- **One setting.** The alpha asks whether it may set `worktree.bgIsolation` to `none` for the hunt, and restores it at the end. Left on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes; on no, an alpha hunt starts no build packs, and research, audit and qa hunts start no packs at all.
+- **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon or dashboard. One hunt at a time.
 - **Cleanup.** `/bloodhound-stop` lists the worktrees, branches and sessions to remove; nothing is deleted for you. State lives in `~/.claude/bloodhound/`. Uninstall with `claude plugin uninstall bloodhound@bloodhound`.
 
 Pre-release, MIT license, tested in CI on Ubuntu, Windows and macOS. Expect rough edges. Reference for the agents (tools, messages, run folder): [docs/reference.md](docs/reference.md)

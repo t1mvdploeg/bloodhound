@@ -36,6 +36,18 @@ export function summaryLine(packs: PackFile[], a: AlphaFile | null): string {
   const { fiveHour, week } = a?.usage ?? { fiveHour: null, week: null }
   const pct = (v: number | null) => (v === null ? '–' : `${v}%`)
   const usage = fiveHour === null && week === null ? 'usage –' : `5h ${pct(fiveHour)} · week ${pct(week)}`
-  const stuck = packs.filter(p => p.status === 'stuck').length
+  const stuck = packs.filter(p => p.status === 'stuck' || (p.status === 'waiting' && p.question)).length // same as the pane's NEEDS YOU, minus silence
   return `${packs.length} ${packs.length === 1 ? 'pack' : 'packs'} · ${stuck} ${stuck === 1 ? 'needs' : 'need'} you · ${usage}`
+}
+
+// Cost of a session is its own running total; a handover starts a new session at 0, so the old total moves to `before`.
+// A cost without `session` (0.6.0 file, spawnOne) is adopted as it is: adding it would count a running session twice.
+export function rollCost(old: { usd: number | null; before?: number; session?: string | null } | null | undefined, usd: number | null, session: string): { usd: number | null; before: number; session: string } {
+  if (!old) return { usd, before: 0, session }
+  const before = old.before ?? 0
+  return { usd, before: old.session === undefined || old.session === session ? before : before + (old.usd ?? 0), session }
+}
+export function costTotal(c: { usd: number | null; before?: number } | null | undefined): number | null {
+  if (!c || (c.usd == null && !c.before)) return null
+  return (c.before ?? 0) + (c.usd ?? 0)
 }

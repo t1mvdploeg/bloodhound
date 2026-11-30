@@ -15,7 +15,7 @@ test('alpha pane: needs-you section only when something needs the user', () => {
   const quiet = plain(alphaLines(v({ startedAt: at(41) }), t0))
   expect(quiet.some((x) => x.includes('NEEDS YOU'))).toBe(false)
   expect(find(quiet, /^ {2}PACKS /)).toMatch(/ctx {3}cost$/)
-  expect(quiet.some((x) => x.startsWith('  RUN '))).toBe(true)
+  expect(quiet.some((x) => x.startsWith('  HUNT '))).toBe(true)
   const stuck = plain(alphaLines(v({ packs: [pk('s', { status: 'stuck', rejections: 3 })] }), t0))
   const i = stuck.findIndex((x) => x.includes('NEEDS YOU'))
   expect(stuck[i]).toMatch(/^ {2}NEEDS YOU ─+ 1$/)
@@ -82,13 +82,13 @@ test('status words, with the rejection reason kept for /bloodhound-status', () =
 test('alpha pane: run section fits the run name, sums the cost and hides usage without a reading', () => {
   const run = 'a-very-long-run-name-that-would-wrap-mid-word-in-a-dock'
   const l = plain(alphaLines(v({ run, startedAt: at(41), packs: [pk('a', { cost: cost(1.2) }), pk('b', { cost: cost(3.11) })] }), t0))
-  const r = l.find((x) => x.startsWith('  run '))!
+  const r = l.find((x) => x.startsWith('  hunt '))!
   expect(r.length).toBeLessThanOrEqual(38)
-  expect(r).toBe('  run      a-very-long-run-name-that…')
+  expect(r).toBe('  hunt     a-very-long-run-name-that…')
   expect(r.endsWith('…')).toBe(true)
   expect(run.startsWith(r.slice(11, -1))).toBe(true)
   expect(l).toContain('  elapsed  41 min')
-  expect(l).toContain('  cost     $4.31 total')
+  expect(l).toContain('  cost     $4.31')
   expect(l).toContain('  usage    5h 62% · week 41%')
   expect(l).toContain('  context  alpha –')
   const none = { ...alpha, usage: { fiveHour: null, week: null, resetsAt: null }, contextPct: 14 }
@@ -121,12 +121,12 @@ test('narrow pane (30 columns): shorter status words, margin 1, nothing wider th
   expect(l).toContain(' ◐ talen  review   22%  $1.40')
   expect(l).toContain('   round 1 · sent 3 min ago')
   expect(l).toContain('   silent 34m · 2 pups…')
-  expect(l).toContain(' run      snelle-test-van…')
+  expect(l).toContain(' hunt     snelle-test-van…')
 })
 
-test('the run line drops the date and time the run id starts with', () => {
+test('the hunt line drops the date and time the run id starts with', () => {
   const l = plain(alphaLines(v({ packs: [], run: '20261128-1700-paneelcheck' }), t0, 40))
-  expect(l.some((x) => /run\s+paneelcheck$/.test(x))).toBe(true)
+  expect(l.some((x) => /hunt\s+paneelcheck$/.test(x))).toBe(true)
 })
 
 test('pack pane: status, baseline, last verdict, cost and the stop line at the bottom', () => {
@@ -149,9 +149,9 @@ test('pack pane: status, baseline, last verdict, cost and the stop line at the b
   expect(bare.some((y) => y.includes('LAST VERDICT') || y.includes('COST') || y.includes('pinned'))).toBe(false)
 })
 
-test('a broken run shows "no run"; no view shows nothing', () => {
-  expect(plain(alphaLines(v({ ok: false })))).toEqual(['no run'])
-  expect(plain(packLines(v({ ok: false, role: 'pack' })))).toEqual(['no run'])
+test('a broken run shows "no hunt"; no view shows nothing', () => {
+  expect(plain(alphaLines(v({ ok: false })))).toEqual(['no hunt'])
+  expect(plain(packLines(v({ ok: false, role: 'pack' })))).toEqual(['no hunt'])
   expect(alphaLines(null)).toEqual([])
   expect(packLines(null)).toEqual([])
 })
@@ -239,4 +239,25 @@ test('logo: the hound fits a 40-column pane, is plain ASCII and keeps the blood 
   expect(Math.max(...LOGO.map(width))).toBeLessThanOrEqual(38)
   expect(LOGO.flat().every(([t]) => /^[\x20-\x7e]*$/.test(t))).toBe(true)
   expect(LOGO.flat().map(([, c]) => c)).toContain('#f85149')
+})
+
+test('alpha pane: hunt cost adds the alpha and the earlier sessions', () => {
+  const a = { ...alpha, cost: { usd: 0.5, before: 0.39, session: 'a' } }
+  const l = plain(alphaLines(v({ alpha: a, startedAt: at(41), packs: [pk('a', { cost: { ...cost(1.2), before: 0.8 } }), pk('b', { cost: cost(3.11) })] }), t0))
+  expect(l).toContain('  cost     $6.00 (alpha $0.89)')
+})
+
+test('the hunt cost line fits a 40-column pane', () => {
+  const a = { ...alpha, cost: { usd: 12.34, before: 0, session: 'a' } }
+  const r = plain(alphaLines(v({ alpha: a, startedAt: at(41), packs: [pk('a', { cost: cost(123.45) })] }), t0, 40)).find((x) => x.startsWith('  cost '))!
+  expect(r).toBe('  cost     $135.79 (alpha $12.34)')
+  const n = plain(alphaLines(v({ alpha: a, startedAt: at(41), packs: [pk('a', { cost: cost(123.45) })] }), t0)).find((x) => x.startsWith('  cost '))!
+  expect(n).toBe(r)  // the default width is 40 too
+})
+
+test('pack row and pack pane show before plus usd', () => {
+  const x = pk('a', { cost: { ...cost(1), before: 2 } })
+  const row = plain(alphaLines(v({ packs: [x] }), t0)).find((l) => l.includes(' a '))!
+  expect(row.endsWith('$3.00')).toBe(true)
+  expect(plain(packLines(v({ role: 'pack', name: 'a', packs: [x] }), t0))).toContain('  spent    $3.00')
 })

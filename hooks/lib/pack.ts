@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import type { PackFile } from './types'
-import { alphaAlive, isProgress, stopDecision, usageAction } from './rules'
+import { alphaAlive, isProgress, rollCost, stopDecision, usageAction } from './rules'
 import { appendLog, currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, writePack } from './runs'
 import { getRole, setRole } from './role'
 import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
@@ -274,13 +274,15 @@ export async function onBaseline($: Dollar, e: any): Res {
 }
 
 const HANDOVER_FROM = ['working', 'pups', 'rejected']
+// The asking prompt lands at the pack's next turn; by then the stop gate may have set these. Once asked, the handover stays allowed.
+const HANDOVER_ASKED = ['stuck', 'waiting', 'paused']
 export async function onHandover($: Dollar, e: any): Res {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const p = await readPack($, m.run, m.name)
-  if (!HANDOVER_FROM.includes(p?.status as string)) return { deny: 'bloodhound: handover only while working.' }
+  if (!HANDOVER_FROM.includes(p?.status as string) && !(p?.notified?.handover && HANDOVER_ASKED.includes(p.status))) return { deny: 'bloodhound: handover only while working.' }
   // The old session lets go at once: no pack tools, no verdicts to it, and the fresh session can claim the pack.
-  await update($, m, () => ({ status: 'handover', sessionId: null }))
+  await update($, m, (x) => ({ status: 'handover', sessionId: null, oldSessions: [...(x.oldSessions ?? []), ...(x.sessionId ? [x.sessionId] : [])] }))
   await setRole($, { role: 'retired', run: null, name: null })
   await logEvent($, m, 'handed over')
   await tell($, m, `[bloodhound] ${m.name} handed over: start a fresh pack in ${esc(p?.cwd ?? '-')} with ${esc(e.path)}`)
@@ -401,6 +403,7 @@ export async function tick($: Dollar): Promise<void> {
   const five = rate('five_hour'), week = rate('seven_day')
   const pause = dead && usageAction(five, week, l) === 'pause'
   const now: number = await $.clock.now()
+  const sid = await $.session.id()
   const agents: any[] = await $.agent.list().catch(() => [])
   const running = agents.filter((a) => a.status === 'pending' || a.status === 'running' || a.status === 'waiting').length
   const pct: number | null = u.context?.percent ?? null
@@ -411,7 +414,8 @@ export async function tick($: Dollar): Promise<void> {
     // `at` moves only when the numbers do: the reading is the last response's and may be hours old.
     usage: p.usage && p.usage.fiveHour === five && p.usage.week === week ? p.usage : { fiveHour: five, week, at: new Date(now).toISOString() },
     // AgentInfo has no model field: onSpawn records the models and the spawn count, the tick keeps them.
-    cost: { usd: u.cost?.usd ?? null, pups: p.cost?.pups ?? 0, running, models: p.cost?.models ?? [] },
+    // A new session already claimed this pack (handover race): leave its cost alone, or the old usd is counted twice.
+    ...(p.sessionId && p.sessionId !== sid ? {} : { cost: { ...rollCost(p.cost, u.cost?.usd ?? null, sid), pups: p.cost?.pups ?? 0, running, models: p.cost?.models ?? [] } }),
     ...(handover ? { notified: { ...p.notified, handover: true } } : {}),
     ...(pause && ['working', 'rejected', 'pups'].includes(p.status) ? { status: 'paused' as const }
       : running > 0 && ['working', 'stuck'].includes(p.status) ? { status: 'pups' as const }

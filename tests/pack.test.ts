@@ -477,10 +477,10 @@ test('cost from usage and agents', async () => {
   const usage = { context: { window: 1, percent: 5 }, rateLimits: [], cost: { usd: 1.2 } }
   const s = setup('pack', {}, { usage, agents: [AGENT('running'), AGENT('pending', 'opus-5.5'), AGENT('completed'), AGENT('idle')] })
   await tick(s.$)
-  expect(s.pk().cost).toEqual({ usd: 1.2, pups: 0, running: 2, models: [] })
+  expect(s.pk().cost).toEqual({ usd: 1.2, before: 0, session: 'sid-p1', pups: 0, running: 2, models: [] })
   const none = setup('pack', {}, { usage: { context: { window: 1 }, rateLimits: [] } })
   await tick(none.$)
-  expect(none.pk().cost).toEqual({ usd: null, pups: 0, running: 0, models: [] })
+  expect(none.pk().cost).toEqual({ usd: null, before: 0, session: 'sid-p1', pups: 0, running: 0, models: [] })
 })
 
 test('agent.spawn records the model', async () => {
@@ -634,10 +634,26 @@ test('adopting over an old session id works once the own id is written first', a
   expect(await me(r.$)).toEqual({ run: 'r1', name: 'p1' })
 })
 
+test('handover once asked: also from stuck, waiting or paused, with the old session kept for the cleanup', async () => {
+  const usage = { context: { window: 1, percent: 50 }, rateLimits: [] }
+  for (const status of ['stuck', 'waiting', 'paused'] as const) {
+    const s = setup('pack', { status, sessionId: 'sid-p1', notified: { handover: true } }, { usage })
+    expect((await onHandover(s.$, { path: '/x/h.md' })).result).toBeTruthy()
+    expect(s.pk().status).toBe('handover')
+    expect(s.pk().oldSessions?.length).toBe(1)
+  }
+  // the sequence of the live test: asked while working, then the stop gate made it stuck before the prompt landed
+  const s = setup('pack', { status: 'working', cwd: '/w' }, { usage })
+  await tick(s.$)
+  expect(s.pk().notified?.handover).toBe(true)
+  await s.$.fs.write(`${DIR}/pack/p1.json`, JSON.stringify({ ...s.pk(), status: 'stuck' }))
+  expect((await onHandover(s.$, { path: '/x/h.md' })).deny).toBeUndefined()
+})
+
 test('handover only while working, pups or rejected', async () => {
   const usage = { context: { window: 1, percent: 50 }, rateLimits: [] }
   for (const status of ['review', 'waiting', 'approved', 'stuck', 'paused', 'handover'] as const) {
-    const s = setup('pack', { status }, { usage })
+    const s = setup('pack', { status }, { usage })  // not asked: notified.handover is unset
     await tick(s.$)
     expect(s.prompts).toEqual([])
     expect(s.pk().notified?.handover).toBeFalsy()
@@ -1129,4 +1145,18 @@ test('the spawn hook lets a pup start when counting fails', async () => {
   expect(calls).toBe(1)
   expect(s.pk().cost?.pups).toBe(1)
   expect(await h.c(s.$, { x: 1 }, async (e: any) => e)).toEqual({ x: 1 }) // the .catch handler passes the spawn on
+})
+
+test('pack tick after a pack handover adds the old usd to before', async () => {
+  const usage = { context: { window: 1, percent: 5 }, rateLimits: [], cost: { usd: 0.2 } }
+  const s = setup('pack', { cost: { usd: 1.5, pups: 2, running: 0, models: ['m'], before: 0.5, session: 'old' } }, { usage })
+  await tick(s.$)
+  expect(s.pk().cost).toEqual({ usd: 0.2, before: 2, session: 'sid-p1', pups: 2, running: 0, models: ['m'] })
+})
+
+test('pack tick in its own session keeps before', async () => {
+  const usage = { context: { window: 1, percent: 5 }, rateLimits: [], cost: { usd: 1.3 } }
+  const s = setup('pack', { cost: { usd: 1, pups: 0, running: 0, models: [], before: 2, session: 'sid-p1' } }, { usage })
+  await tick(s.$)
+  expect(s.pk().cost).toMatchObject({ usd: 1.3, before: 2 })
 })

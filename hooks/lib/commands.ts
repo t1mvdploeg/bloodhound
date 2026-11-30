@@ -8,7 +8,7 @@ import { closePanes, openPanes, statusWord } from './panes'
 type On = Parameters<Register>[0]
 type Dollar = any
 
-export const NO_RUN = 'No bloodhound run is active.'
+export const NO_RUN = 'No bloodhound hunt is active.'
 export const slug = (s: string) => baseSlug(s, 40)
 
 export async function join($: Dollar, args: string): Promise<{ text: string }> {
@@ -26,7 +26,7 @@ export async function join($: Dollar, args: string): Promise<{ text: string }> {
   await openPanes($)
   const where = esc(cwd).split('\n').join(' ') // a folder name must not pose as a mod line
   await tell($, { run, name }, `[bloodhound] ${name} joined from ${where}. Send it a brief.`)
-  return { text: `Joined run ${run} as ${name}. Wait for the alpha's brief.` }
+  return { text: `Joined hunt ${run} as ${name}. Wait for the alpha's brief.` }
 }
 
 export async function done($: Dollar, args: string): Promise<{ text: string }> {
@@ -45,14 +45,14 @@ export async function status($: Dollar): Promise<{ text: string }> {
   return { text: [summaryLine(packs, alpha), ...packs.map((p) => `${p.name}: ${statusWord(p)}`)].join('\n') }
 }
 
-export async function stop($: Dollar): Promise<{ text: string }> {
+export async function stop($: Dollar, note?: string): Promise<{ text: string; stopped: boolean }> {
   const r = await getRole($)
   // The alpha stops its own run; any session may stop a run whose alpha is gone.
   const cur = await currentRun($)
   // An old alpha (alpha.json names another session after a handover) is no alpha any more.
   const mine = r.role === 'alpha' && !!r.run && r.run === cur && (await readAlpha($, r.run).catch(() => null))?.sessionName === (await $.session.id())
   const run = mine ? r.run : cur && !alphaAlive((await readAlpha($, cur).catch(() => null))?.heartbeat ?? null, await $.clock.now(), limitsFor(await readRun($, cur))) ? cur : null
-  if (!run) return { text: 'Only the alpha can stop the run.' }
+  if (!run) return { text: 'Only the alpha can stop the hunt.', stopped: false }
   const packs = await listPacks($, run)
   const a = await readAlpha($, run)
   // An old heartbeat makes every pack see a dead alpha, so its stop gate lets go at once.
@@ -60,27 +60,27 @@ export async function stop($: Dollar): Promise<{ text: string }> {
   // Re-read: another session may have started a new run since.
   if ((await currentRun($)) === run) await setCurrentRun($, null)
   for (const p of packs.filter((p) => p.sessionId))
-    await $.session.send({ to: { sessionId: p.sessionId }, text: '[bloodhound] the run has ended. You are released.' }).catch(() => {})
+    await $.session.send({ to: { sessionId: p.sessionId }, text: '[bloodhound] the hunt has ended. You are released.' }).catch(() => {})
   // A released pack must never become an alpha: it stays retired.
   await setRole($, { role: ['pack', 'retired'].includes(r.role) ? 'retired' : 'none', run: null, name: null })
-  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} run stopped`).catch(() => {})
+  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} run stopped${note ? ` (${note})` : ''}`).catch(() => {})
   await closePanes($)
   // The register knows what was made; the alpha does the removing, so nothing is deleted unasked.
   const cleanup = [
     // Only a plain path and name are printed as commands (nothing a shell would expand or end the quotes with).
     ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => [`git worktree remove "${p.cwd}"`, `git branch -D bloodhound/${run}/${p.name}`]),
-    ...packs.filter((p) => p.sessionId).map((p) => `session ${p.sessionId} (${p.name})`),
+    ...packs.flatMap((p) => [...(p.oldSessions ?? []), ...(p.sessionId ? [p.sessionId] : [])].map((s) => `session ${s} (${p.name})`)),
     'check git worktree list for worktrees claude --bg made',
     'restore worktree.bgIsolation if you changed it',
   ]
-  return { text: [`Run ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n') }
+  return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n'), stopped: true }
 }
 
 const COMMANDS = [
-  { name: 'bloodhound-join', description: 'Join the active bloodhound run as a pack session', argumentHint: '[name]' },
+  { name: 'bloodhound-join', description: 'Join the active bloodhound hunt as a pack session', argumentHint: '[name]' },
   { name: 'bloodhound-done', description: 'Sign this pack session off for review', argumentHint: '[summary]' },
-  { name: 'bloodhound-status', description: 'Show the state of the bloodhound run' },
-  { name: 'bloodhound-stop', description: 'End the bloodhound run (alpha only, or any session once the alpha is gone)' },
+  { name: 'bloodhound-status', description: 'Show the state of the bloodhound hunt' },
+  { name: 'bloodhound-stop', description: 'End the bloodhound hunt (alpha only, or any session once the alpha is gone)' },
 ] as const
 
 // Called from the one session.start hook in register.tsx.

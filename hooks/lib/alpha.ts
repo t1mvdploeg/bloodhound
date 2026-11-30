@@ -2,9 +2,9 @@ import type { Register } from 'claude-code'
 import { goodSegment } from './check'
 import { LIMITS } from './types'
 import type { AlphaFile, Limits, PackFile, RunFile } from './types'
-import { alphaAlive, needsHandover, summaryLine, usageAction } from './rules'
+import { alphaAlive, needsHandover, rollCost, summaryLine, usageAction } from './rules'
 import { howls, startable } from './heartbeat'
-import { appendLog, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
+import { appendLog, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
 import { getRole, setRole } from './role'
 import { openPanes } from './panes'
 import { stop } from './commands'
@@ -43,9 +43,37 @@ async function wake($: Dollar, notices: string[]): Promise<void> {
 
 // A handover (onResume) may have written a new sessionName since the tick read alpha.json: never write the old one back.
 async function save($: Dollar, run: string, a: AlphaFile, next: AlphaFile): Promise<boolean> {
-  if ((await readAlpha($, run))?.sessionName !== a.sessionName) return false
+  if ((await readAlpha($, run))?.sessionName !== a.sessionName || (await currentRun($)) !== run) return false
   await writeAlpha($, run, next)
   return true
+}
+
+// bloodhound-desk asks for a stop by writing this file (a JSON object { run, at, by }); an empty file is no request.
+export const STOP_REQUEST = 'stop-request.json'
+const STOP_MAX_AGE_MS = 600_000
+const STOP_SKEW_MS = 60_000
+// True when a valid request for this run is waiting. A request is emptied as soon as it is read: `$.fs` cannot delete.
+// `by` is never checked or logged: it is text from a file anyone can write.
+async function stopAsked($: Dollar, run: string, createdAt: string | undefined, now: number): Promise<boolean> {
+  const path = `${await root($)}/${STOP_REQUEST}`
+  // A link would make the emptying below write through to its target.
+  if ((await Promise.resolve().then(() => $.fs.stat(path)).catch(() => null))?.isLink) return false
+  let req: any
+  try { req = JSON.parse((await $.fs.read(path)).replace(/^\uFEFF/, '')) } catch { return false } // the desk strips a BOM too
+  if (!req || typeof req !== 'object' || Array.isArray(req)) return false
+  // Only the current run's alpha consumes a request: an old alpha must leave it for the live one.
+  if ((await currentRun($)) !== run) return false
+  await $.fs.write(path, '')
+  const at = Date.parse(String(req.at))
+  const started = createdAt ? Date.parse(createdAt) : NaN
+  const reason = !Number.isFinite(at) || at > now + STOP_SKEW_MS ? 'bad time'
+    : now - at > STOP_MAX_AGE_MS || (Number.isFinite(started) && at < started) ? 'too old'
+    : req.run !== run ? 'other run' : null
+  if (!reason) return true
+  // Log only into an existing run with a valid id: a bad `run` must never create anything under runs/.
+  const target = typeof req.run === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(req.run) && (await readRun($, req.run).catch(() => null)) ? req.run : null
+  if (target) await appendLog($, target, `${new Date(now).toISOString()} stop request from bloodhound-desk ignored (${reason})`).catch(() => {})
+  return false
 }
 
 // Packs in these states wait for someone else; every other pack is woken after a pause.
@@ -68,7 +96,20 @@ export async function tick($: Dollar): Promise<void> {
   const now = await $.clock.now()
   // Heartbeat first: a throw further down must not let every pack gate open after aliveMs.
   if (!(await save($, run, a, { ...a, heartbeat: new Date(now).toISOString() }))) return
-  const l = limitsFor(await readRun($, run))
+  const rf = await readRun($, run)
+  if (await stopAsked($, run, rf?.createdAt, now).catch(() => false)) {
+    const r = await stop($, 'asked from bloodhound-desk').catch(() => null)
+    // A failed or refused stop leaves the hunt running: keep the timer, log it and tell the alpha to stop it itself.
+    if (!r || !r.stopped) {
+      await appendLog($, run, `${new Date(now).toISOString()} stop request from bloodhound-desk failed`).catch(() => {})
+      await wake($, ['[bloodhound] the user asked to stop the hunt from bloodhound-desk, but the stop failed. Call stop_run.'])
+      return
+    }
+    stopTimer()
+    await wake($, [`[bloodhound] the user stopped the hunt from bloodhound-desk. Tell the user, then do the cleanup list:\n${r.text}`])
+    return
+  }
+  const l = limitsFor(rf)
   const u = await $.session.usage()
   const rl = (k: string) => (u.rateLimits as any[]).find((r) => r.kind === k)
   const ownFive = rl('five_hour')?.percentUsed ?? null
@@ -92,7 +133,9 @@ export async function tick($: Dollar): Promise<void> {
   }
   if (!any) { five = ownFive; week = ownWeek } // no fresh reading anywhere: a stale one beats none
   const n: NonNullable<AlphaFile['notified']> = { ...a.notified }
-  const next: AlphaFile = { ...a, heartbeat: new Date(now).toISOString(), contextPct: ctx, usage: { fiveHour: five, week, resetsAt }, notified: n }
+  // `at` moves only when the numbers do, like the packs' usage.
+  const at = a.usage?.at && a.usage.fiveHour === five && a.usage.week === week ? a.usage.at : new Date(now).toISOString()
+  const next: AlphaFile = { ...a, heartbeat: new Date(now).toISOString(), contextPct: ctx, usage: { fiveHour: five, week, resetsAt, fiveResetsAt: fiveReset, weekResetsAt: weekReset, at }, cost: rollCost(a.cost, u.cost?.usd ?? null, a.sessionName), notified: n }
   const act = usageAction(five, week, l)
   const notices: string[] = []
 
@@ -103,14 +146,14 @@ export async function tick($: Dollar): Promise<void> {
     const hit = `${(byWeek ? week : five) ?? 0}% (${byWeek ? 'week' : '5-hour'})`
     next.paused = { until, reason: `usage at ${hit}`, by: byWeek ? 'week' : 'five' }
     await appendLog($, run, `${new Date(now).toISOString()} paused: usage at ${hit}`)
-    notices.push(`[bloodhound] usage at ${hit}: run paused until ${until ?? 'unknown'}. Ping the user once.`)
+    notices.push(`[bloodhound] usage at ${hit}: hunt paused until ${until ?? 'unknown'}. Ping the user once.`)
   } else if (a.paused && ((a.paused.until && now > Date.parse(a.paused.until) + RESUME_GRACE_MS) ||
     (act !== 'pause' && (a.paused.by === 'week' ? week !== null && week < l.pauseWeekAt : five !== null && five < l.noNewAt)))) {
     next.paused = null
     await appendLog($, run, `${new Date(now).toISOString()} resumed`)
     for (const p of packs.filter((p) => p.sessionId && !QUIET.includes(p.status)))
       await $.session.send({ to: { sessionId: p.sessionId }, text: '[bloodhound] resume: the usage limit has reset. Continue your brief.' }).catch(() => {})
-    notices.push('[bloodhound] run resumed. Ping the user once.')
+    notices.push('[bloodhound] hunt resumed. Ping the user once.')
   } else if (!a.paused && act === 'ok') {
     // Packs that paused themselves while no alpha was alive: nobody else would wake them.
     for (const p of packs.filter((p) => p.sessionId && p.status === 'paused'))

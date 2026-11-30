@@ -21,7 +21,7 @@ Run each command once and keep its full output in a temp file. Never fix anythin
 
 ## Files to write
 - `<dir>/<pack>.md`: the report. Per command: green, failed or not checked, with the output lines.
-- `<dir>/<pack>.findings.json`: the findings shape of the hunt skill's check brief, at most 10 items. The alpha writes that shape out here in full; the pack does not read the hunt brief itself.
+- `<dir>/<pack>.findings.json`: the findings shape of the nose skill's check brief, at most 10 items. The alpha writes that shape out here in full; the pack does not read the nose brief itself.
 
 ## Pups
 Per finding one pup (Sonnet 5.5) that gets only the command and the claim, reruns the command, and says whether it still fails and what it saw. Record that as the confirmation. If a pup start is refused for maxPups, wait until one finishes, then start the next.

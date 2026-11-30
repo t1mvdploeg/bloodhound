@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { PluginState, Register } from 'claude-code'
 import { LIMITS, type AlphaFile, type Limits, type PackFile, type Verdict } from './types'
-import { summaryLine } from './rules'
+import { costTotal, summaryLine } from './rules'
 import { silent } from './heartbeat'
 import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from './runs'
 import { getRole } from './role'
@@ -134,7 +134,7 @@ type Need = { name: string; what: string; kind: 'stuck' | 'howl' | 'question' }
 // One line per pack that needs the user: stuck first, then a howl, then a question.
 function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
   return packs.flatMap((p): Need[] => {
-    if (p.status === 'stuck') return [{ name: p.name, what: p.rejections ? `rejected ${plural(p.rejections, 'time')}` : 'needs a decision', kind: 'stuck' }]
+    if (p.status === 'stuck') return [{ name: p.name, what: p.rejections >= l.maxRejections ? `rejected ${plural(p.rejections, 'time')}` : 'needs a decision', kind: 'stuck' }]
     if (silent(p, nowMs, l)) return [{ name: p.name, what: `silent ${mins(p.lastProgressAt, nowMs)} min`, kind: 'howl' }]
     if (p.status === 'waiting' && p.question) return [{ name: p.name, what: p.question, kind: 'question' }]
     return []
@@ -163,7 +163,7 @@ function putDetail(p: PaneT, c: number, parts: [string, string][]) {
   if (parts.length) p.r++
 }
 
-const NO_RUN: Line[] = [[['no run', K.mid]]]
+const NO_RUN: Line[] = [[['no hunt', K.mid]]]
 
 // Pure view models: what the panes print, as lines of runs. W is the pane width in columns, H its height in rows.
 export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): Line[] {
@@ -200,17 +200,19 @@ export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): L
     const at = m + 2 + nameW + gap, ctxW = x.contextPct === null ? 0 : len(`${x.contextPct}%`)
     p.put(p.r, at, fit(paneWord(x, compact), ctxEnd - ctxW - at), { fg: K.mid })
     if (x.contextPct !== null) p.right(p.r, ctxEnd, `${x.contextPct}%`, { fg: K.fg })
-    if (x.cost) p.right(p.r, end, usd(x.cost.usd), { fg: K.fg })
+    if (x.cost) p.right(p.r, end, usd(costTotal(x.cost)), { fg: K.fg })
     p.r++
     putDetail(p, m + 2, detail(x, v.verdicts?.[x.name], nowMs, l))
   })
   p.blank()
 
   const a = v.alpha, u = a?.usage
-  p.section('RUN')
-  p.kv('run', v.run.replace(/^\d{8}-\d{4}-/, ''))  // the id starts with date and time; elapsed already says when
+  p.section('HUNT')
+  p.kv('hunt', v.run.replace(/^\d{8}-\d{4}-/, ''))  // the id starts with date and time; elapsed already says when
   p.kv('elapsed', v.startedAt && !Number.isNaN(Date.parse(v.startedAt)) ? dur(mins(v.startedAt, nowMs)) : '–')
-  p.kv('cost', v.packs.some((x) => x.cost?.usd != null) ? `${usd(v.packs.reduce((s, x) => s + (x.cost?.usd ?? 0), 0))} total` : '–')
+  const spent = v.packs.map((x) => costTotal(x.cost)), mine = costTotal(a?.cost)
+  const total = spent.some((n) => n !== null) || mine !== null ? spent.reduce<number>((s, n) => s + (n ?? 0), 0) + (mine ?? 0) : null
+  p.kv('cost', total === null ? '–' : `${usd(total)}${mine === null ? '' : ` (alpha ${usd(mine)})`}`)
   if (u && (u.fiveHour !== null || u.week !== null)) p.kv('usage', `5h ${pct(u.fiveHour)} · week ${pct(u.week)}`)  // no reading: no line
   p.kv('context', `alpha ${pct(a?.contextPct)}`)
   if (a?.paused) p.kv('state', 'paused')
@@ -248,7 +250,7 @@ export function packLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): Li
 
   if (x.cost) {
     p.section('COST')
-    p.kv('spent', usd(x.cost.usd))
+    p.kv('spent', usd(costTotal(x.cost)))
     p.kv('pups', [x.cost.pups, models(x.cost)].filter((t) => t !== '').join(' · '))
   }
 
@@ -326,7 +328,7 @@ export function registerPanes(on: On): void {
     // next(e) rejects only when nothing answers beneath (the test harness): the line still draws.
     const below = await next(e).catch(() => undefined)
     const { Box, Text } = $.ui.resolve(e)
-    const mine = <Text dimColor>{v.ok ? summaryLine(v.packs, v.alpha) : 'no run'}</Text>
+    const mine = <Text dimColor>{v.ok ? summaryLine(v.packs, v.alpha) : 'no hunt'}</Text>
     return <Box flexDirection="column">{mine}{below}</Box>
   })
 }

@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "bloodhound",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "source": "./",
       "description": "One alpha session plans the work, starts pack sessions in their own worktrees, answers their questions and reviews their work before they may stop.",
       "homepage": "https://github.com/t1mvdploeg/bloodhound",

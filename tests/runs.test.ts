@@ -1,17 +1,18 @@
 import { test, expect } from 'claude-code/testing'
-import { readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
+import { appendLog, LOG_MAX, readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
 import { getRole, setRole } from '../hooks/lib/role'
 import { LIMITS } from '../hooks/lib/types'
 
 // The test `$` has no fs, env or state noun (only the hooks' environment does), and `on('fs.read')`
 // answers nothing, so these tests hand the functions a small in-memory `$`. The lib types are loose for this.
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
-const fake = (files: Record<string, string> = {}, env: Record<string, string> = {}, state: { v?: unknown } = {}) => {
+const fake = (files: Record<string, string> = {}, env: Record<string, string> = {}, state: { v?: unknown } = {}, sizes: Record<string, number> = {}, unreadable: string[] = []) => {
   const writes: string[] = []
   const $ = {
     fs: {
-      read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] as string },
+      read: async (p: string) => { if (unreadable.includes(p) || !(p in files)) throw new Error('ENOENT'); return files[p] as string },
       write: async (p: string, t: string) => { writes.push(p); files[p] = t },
+      stat: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return { kind: 'file', size: sizes[p] ?? files[p]!.length } },
       list: async (d?: string) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => ({ name: base(p) })),
     },
     env: { get: async (n: string) => env[n] },
@@ -110,7 +111,7 @@ test('readKennel without file or with broken JSON returns defaults', async () =>
 })
 
 test('readKennel strips a BOM', async () => {
-  const files = { '/h/.claude/bloodhound/kennel.json': '﻿{"limits":{"maxPack":5}}' }
+  const files = { '/h/.claude/bloodhound/kennel.json': '\uFEFF{"limits":{"maxPack":5}}' }
   expect(await readKennel(fake(files, { USERPROFILE: '/h' }).$)).toEqual({ limits: { maxPack: 5 }, maxHeavy: 2 })
 })
 
@@ -126,4 +127,58 @@ test('limitsFor drops a bad run.json value instead of switching the guard off', 
 test('readKennel reads limits and maxHeavy', async () => {
   const files = { '/h/.claude/bloodhound/kennel.json': '{"limits":{"maxPack":5},"maxHeavy":3}' }
   expect(await readKennel(fake(files, { USERPROFILE: '/h' }).$)).toEqual({ limits: { maxPack: 5 }, maxHeavy: 3 })
+})
+
+const D = '/h/.claude/bloodhound/runs/r1'
+const L = `${D}/log.md`
+const env = { USERPROFILE: '/h' }
+test('appendLog adds a line to an existing log', async () => {
+  const { $, files } = fake({ [L]: 'a\n' }, env)
+  await appendLog($, 'r1', 'b')
+  expect(files[L]).toBe('a\nb\n')
+})
+test('appendLog starts a missing log', async () => {
+  const { $, files } = fake({}, env)
+  await appendLog($, 'r1', 'b')
+  expect(files[L]).toBe('b\n')
+})
+test('appendLog over 3 MiB moves the log to log-1.md and starts a fresh log.md', async () => {
+  const { $, files } = fake({ [L]: 'old\n' }, env, {}, { [L]: LOG_MAX + 1 })
+  await appendLog($, 'r1', 'new')
+  expect(files[`${D}/log-1.md`]).toBe('old\n')
+  expect(files[L]).toBe('new\n')
+})
+test('appendLog picks the first free log-<n>.md', async () => {
+  const { $, files } = fake({ [L]: 'old\n', [`${D}/log-1.md`]: 'first\n' }, env, {}, { [L]: LOG_MAX + 1 })
+  await appendLog($, 'r1', 'new')
+  expect(files[`${D}/log-1.md`]).toBe('first\n')
+  expect(files[`${D}/log-2.md`]).toBe('old\n')
+  expect(files[L]).toBe('new\n')
+})
+test('appendLog at exactly 3 MiB does not split', async () => {
+  const { $, files } = fake({ [L]: 'old\n' }, env, {}, { [L]: LOG_MAX })
+  await appendLog($, 'r1', 'new')
+  expect(`${D}/log-1.md` in files).toBe(false)
+  expect(files[L]).toBe('old\nnew\n')
+})
+test('appendLog writes nothing when an existing log cannot be read', async () => {
+  const { $, files, writes } = fake({ [L]: 'old\n' }, env, {}, { [L]: 10 }, [L])
+  await appendLog($, 'r1', 'new')
+  expect(files[L]).toBe('old\n')
+  expect(writes).not.toContain(L)
+})
+
+test('appendLog over 3 MiB writes nothing when the log cannot be read', async () => {
+  const { $, files, writes } = fake({ [L]: 'old\n' }, env, {}, { [L]: LOG_MAX + 1 }, [L])
+  await appendLog($, 'r1', 'new')
+  expect(files[L]).toBe('old\n')
+  expect(writes).toEqual([])
+})
+test('appendLog writes nothing when stat and read fail but the file exists', async () => {
+  const { $, files, writes } = fake({ [L]: 'old\n' }, env, {}, {}, [L])
+  ;($.fs as any).stat = async () => { throw new Error('EIO') }
+  ;($.fs as any).exists = async () => true
+  await appendLog($, 'r1', 'new')
+  expect(files[L]).toBe('old\n')
+  expect(writes).toEqual([])
 })

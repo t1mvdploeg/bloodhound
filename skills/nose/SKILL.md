@@ -1,15 +1,15 @@
 ---
-name: hunt
-description: "Use when the user types /bloodhound:hunt [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit run."
+name: nose
+description: "Use when the user types /bloodhound:nose [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit hunt."
 ---
 
-# Hunt
+# Nose
 
 Paths like `references/<name>.md` are relative to this skill's folder.
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of an audit run. The run mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to audits. The mod refuses `done` on a check pack while its findings file has gaps, while fewer pups were started than there are findings, or when the project HEAD moved during the check; you review substance, not paperwork.
+You are the alpha of an audit hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to audits. The mod refuses `done` on a check pack while its findings file has gaps, while fewer pups were started than there are findings, or when the project HEAD moved during the check; you review substance, not paperwork.
 
 ## Scope
 
@@ -28,13 +28,13 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the scope, as above (state the exact command or file list);
 - the angles: bugs, security, performance, test coverage, dead code. All five by default; one pack per angle;
 - the models: finders and confirmers Opus 5.5 (a finder is a pack, a confirmer is a pup);
-- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
 Name a topic slug (for example `feat-login-2026-11`). Reports go to `docs/audit/<topic>/` in the user's project.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
+Before starting, say in one line how heavy the hunt is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
 
 ## Start
 
@@ -69,6 +69,6 @@ Without `fix`, stop there: give the user the overview. With `fix`, group the con
 
 ## Handover
 
-The old alpha, once the new tab is open, ends its turn and answers nothing more about the run (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
+The old alpha, once the new tab is open, ends its turn and answers nothing more about the hunt (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
 
 A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it from the project root the same way (brief written to `briefs/<angle>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <angle> run <run-id>`, followed by: read the handover file and continue; do not redo finished findings.

@@ -1,6 +1,6 @@
 ---
 name: sniff
-description: "Use when the user types /bloodhound:sniff [all] [fix], or wants a release check before shipping: a code review, a user test of the site or app, and the project's tests and leak check in one run, with one overview that says ready or not ready. Also use when a `[bloodhound]` message arrives in a session that runs a sniff run."
+description: "Use when the user types /bloodhound:sniff [all] [fix], or wants a release check before shipping: a code review, a user test of the site or app, and the project's tests and leak check in one hunt, with one overview that says ready or not ready. Also use when a `[bloodhound]` message arrives in a session that runs a sniff hunt."
 ---
 
 # Sniff
@@ -9,11 +9,11 @@ Paths like `references/<name>.md` and `../<skill>/...` are relative to this skil
 
 If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
 
-You are the alpha of a sniff run: the sniff test before something ships. The run mechanics are those of the `bloodhound:alpha` skill: follow it for everything not said here. Sniff combines three kinds of check pack in one run: code angles as in the `bloodhound:hunt` skill, user flows as in the `bloodhound:trail` skill, and a checks pack that runs the project's own commands. Every pack is a `check` pack, so the mod's check gates apply (findings without gaps, one pup per finding, HEAD unchanged, screenshots in the report folder).
+You are the alpha of a sniff hunt: the sniff test before something ships. The hunt mechanics are those of the `bloodhound:alpha` skill: follow it for everything not said here. Sniff combines three kinds of check pack in one hunt: code angles as in the `bloodhound:nose` skill, user flows as in the `bloodhound:trail` skill, and a checks pack that runs the project's own commands. Every pack is a `check` pack, so the mod's check gates apply (findings without gaps, one pup per finding, HEAD unchanged, screenshots in the report folder).
 
 ## Scope
 
-- no argument: the diff of the current branch against `git merge-base HEAD <default branch>`, as in the hunt skill;
+- no argument: the diff of the current branch against `git merge-base HEAD <default branch>`, as in the nose skill;
 - `all`: the whole repo;
 - `fix` as the last word: after the check, build fixes and retest them (see Fix and retest).
 
@@ -21,32 +21,32 @@ You are the alpha of a sniff run: the sniff test before something ships. The run
 
 Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle:
 - the scope, as above;
-- the code angles: bugs and security by default (a light run); performance, test coverage and dead code on request;
+- the code angles: bugs and security by default (a light hunt); performance, test coverage and dead code on request;
 - whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs, and the overview says so;
 - the checks: the test command (from `package.json`, `Cargo.toml`, the project's CLAUDE.md, or ask) and `scripts/leak-check.mjs` if the project has one, with its arguments;
 - the oplevercheck: only if the skill `oplevercheck-website` is installed and the project is a site. Offer it; it is not part of the plugin;
 - the models: angle, flow and oplevercheck packs and their confirm pups Opus 5.5; the checks pack Sonnet 5.5;
-- `worktree.bgIsolation`: check packs need it set to `none`, as in the hunt skill. Ask whether you may set it for this run in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: check packs need it set to `none`, as in the nose skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
 
 Name a topic slug (for example `v1-2-release`). Every report goes to `docs/release/<topic>/` in the project; `<dir>` in the briefs below is `docs/release/<topic>`.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the run is (packs, up to 10 findings each with one pup per finding, the fix and retest rounds with `fix`, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack, 3 retest rounds per part. There is one browser: flow, oplevercheck and flow-retest packs run one at a time, as in the trail skill; angle packs and the checks pack can run beside them.
+Before starting, say in one line how heavy the hunt is (packs, up to 10 findings each with one pup per finding, the fix and retest rounds with `fix`, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack, 3 retest rounds per part. There is one browser: flow, oplevercheck and flow-retest packs run one at a time, as in the trail skill; angle packs and the checks pack can run beside them.
 
 ## Start
 
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part ran or is named as not checked, every finding has a scenario or screenshot and a confirmation, the overview says ready or not ready with the reason.
 2. Register each pack right before you start it (`kind: 'check'`, `cwd: <project root>`; open packs count toward `maxPack`; keep the rest in your own list):
-   - per angle: `add_pack({ name: <angle>, kind: 'check', cwd, report: 'docs/release/<topic>/<angle>.md', model })`, brief per `../hunt/references/check-brief.md`;
+   - per angle: `add_pack({ name: <angle>, kind: 'check', cwd, report: 'docs/release/<topic>/<angle>.md', model })`, brief per `../nose/references/check-brief.md`;
    - per flow: `add_pack({ name: <flow>, kind: 'check', cwd, report: 'docs/release/<topic>/<flow>.md', evidence: 'screens', model })`, brief per `../trail/references/qa-brief.md` (`<pack>` = `<flow>`);
    - checks: `add_pack({ name: 'checks', kind: 'check', cwd, report: 'docs/release/<topic>/checks.md', model })`, brief per `references/checks-brief.md`;
    - oplevercheck (if chosen): `add_pack({ name: 'oplevercheck', kind: 'check', cwd, report: 'docs/release/<topic>/oplevercheck.md', evidence: 'screens', dependsOn: [<flows>], model })`. Its brief is the trail skill's qa brief with this task: run the `oplevercheck-website` skill against the site, turn each failed point into a finding (bundle them by severity into at most 10), and send any question the skill wants to ask the user through `ask_alpha`. Every finding needs a screenshot in `<dir>`: for a point that is not visual (headers, a missing legal page), take a screenshot of the page or the response that shows it. The pack writes only in `<dir>` and installs nothing, also when the oplevercheck skill suggests otherwise.
-3. Write each brief to `briefs/<name>.md` in the run folder, FIRST line exactly `bloodhound pack <name> run <run-id>`, and start the pack from the project root as in the hunt skill.
+3. Write each brief to `briefs/<name>.md` in the run folder, FIRST line exactly `bloodhound pack <name> run <run-id>`, and start the pack from the project root as in the nose skill.
 
 ## Review
 
-On `<name> signed off for review.`: angle packs as in the hunt skill's Review, flow and oplevercheck packs as in the trail skill's Review, the checks pack by rerunning one failing command yourself and reading what the report lists as not checked. Give the result only with `verdict({ pack, approved, notes })`; after a second rejection, ask the user with a PushNotification.
+On `<name> signed off for review.`: angle packs as in the nose skill's Review, flow and oplevercheck packs as in the trail skill's Review, the checks pack by rerunning one failing command yourself and reading what the report lists as not checked. Give the result only with `verdict({ pack, approved, notes })`; after a second rejection, ask the user with a PushNotification.
 
 ## Overview
 
@@ -65,7 +65,7 @@ Without `fix`, give the user the overview and follow Finish in the alpha skill.
 
 1. Group the confirmed findings of medium and higher into build packs (about three big tasks per pack at most), as in the alpha skill: worktree, brief, `verify` with the test command, the normal review. Their brief says: do not use Claude in Chrome. Low findings stay in the overview.
 2. When a fix is approved, check that `git -C <worktree> rev-parse HEAD` is the approved commit. Retest each red part on that fix with a new check pack: an approved pack cannot be registered again, so its name is `<part>-retest-<n>`, and it counts toward `maxPack`. Every retest pack runs in the project root (`cwd: <project root>`, report `docs/release/<topic>/<part>-retest-<n>.md`), never in the worktree: a session started in `.claude/worktrees/bh-<name>` can be taken over as that build pack.
-   - angle part: the same brief, with the scope `git diff <base>..<fix commit>` and the code read with `git show <fix commit>:<path>`, as in the hunt skill's Scope for ranges;
+   - angle part: the same brief, with the scope `git diff <base>..<fix commit>` and the code read with `git show <fix commit>:<path>`, as in the nose skill's Scope for ranges;
    - checks part: the same brief, with each command run in the fix worktree (`cd <worktree> && <command>`);
    - flow part: as in the trail skill's Fix and retest (temporary server from the worktree on a free port that is not in the user's port list, one at a time), with the report path above.
    While a retest runs against a build pack's fix, give that build pack no new work: a new commit there would move what the retest checks.
@@ -76,4 +76,4 @@ Then follow Finish in the alpha skill. Do not commit or push unless the user ask
 
 ## Handover
 
-As in the hunt skill: the old alpha ends its turn and answers nothing more about the run; a pack at its context limit calls `handover`, and you restart it from its `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished work.
+As in the nose skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it from its `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished work.

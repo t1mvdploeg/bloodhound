@@ -11,7 +11,7 @@ const SHA = 'a1b2c3d4e5'.repeat(4) // a full commit hash
 const OTHER = 'f0e1d2c3b4'.repeat(4)
 const alphaFile = (o: any = {}) => JSON.stringify({ sessionName: 'sess-new', heartbeat: new Date(NOW - 60_000).toISOString(), contextPct: null, usage: { fiveHour: null, week: null, resetsAt: null }, paused: null, ...o })
 const setup = (o: { usage?: any; alpha?: any; packs?: Record<string, any>; role?: boolean; files?: Record<string, string>; now?: number } = {}) => {
-  const files: Record<string, string> = { ...o.files }
+  const files: Record<string, string> = { ...(o.alpha === null ? {} : { [`${ROOT}/current`]: 'r1' }), ...o.files }
   if (o.alpha !== null) files[`${DIR}/alpha.json`] = alphaFile(o.alpha)
   for (const [n, p] of Object.entries(o.packs ?? {})) files[`${DIR}/pack/${n}.json`] = JSON.stringify({ ...newPack(n), ...p })
   const submits: string[] = []
@@ -28,7 +28,7 @@ const setup = (o: { usage?: any; alpha?: any; packs?: Record<string, any>; role?
     state: { get: async () => ({ value: st }), set: async (r: any, v: any) => { if (r.key === 'role') st = v } },
     clock: { now: async () => nowMs, every: () => ({ cancel() {} }) },
     prompt: { submit: async (a: { text: string }) => { submits.push(a.text) } },
-    ui: { open: async () => ({}) },
+    ui: { open: async () => ({}), close: async () => {} },
     session: { id: async () => 'sess-new', send: async (a: any) => { sent.push(a) }, usage: async () => o.usage ?? { rateLimits: [], context: { window: 1 } } },
   }
   const alpha = () => JSON.parse(files[`${DIR}/alpha.json`] as string)
@@ -41,7 +41,7 @@ test('tick writes the heartbeat and usage', async () => {
   await tick(s.$)
   expect(s.alpha().heartbeat).toBe(new Date(NOW).toISOString())
   expect(s.alpha().contextPct).toBe(12)
-  expect(s.alpha().usage).toEqual({ fiveHour: 50, week: null, resetsAt: 'R' })
+  expect(s.alpha().usage).toEqual({ fiveHour: 50, week: null, resetsAt: 'R', fiveResetsAt: 'R', weekResetsAt: null, at: new Date(NOW).toISOString() })
 })
 
 test('tick: not alpha, or no alpha.json, does nothing', async () => {
@@ -56,7 +56,7 @@ test('tick: five_hour 96 pauses once', async () => {
   await tick(s.$)
   await tick(s.$)
   expect(s.alpha().paused).toEqual({ until: '2026-11-27T13:00:00Z', reason: 'usage at 96% (5-hour)', by: 'five' })
-  expect(s.submits).toEqual(['[bloodhound] usage at 96% (5-hour): run paused until 2026-11-27T13:00:00Z. Ping the user once.'])
+  expect(s.submits).toEqual(['[bloodhound] usage at 96% (5-hour): hunt paused until 2026-11-27T13:00:00Z. Ping the user once.'])
 })
 
 test('tick: empty rateLimits never pauses', async () => {
@@ -73,7 +73,7 @@ test('tick: resume 2 min after resetsAt messages each working or paused pack onc
   await tick(s.$)
   expect(s.sent.map((m) => m.to.sessionId).sort()).toEqual(['sa', 'sb']) // d has no sessionId: skipped
   expect(s.alpha().paused).toBe(null)
-  expect(s.submits).toEqual(['[bloodhound] run resumed. Ping the user once.'])
+  expect(s.submits).toEqual(['[bloodhound] hunt resumed. Ping the user once.'])
 })
 
 test('tick: no resume before until + 2 min while usage is still high', async () => {
@@ -485,7 +485,7 @@ test('tick: no howls while the run is paused, or in the tick that resumes it', a
   expect(paused.submits).toEqual([])
   const resumed = setup({ alpha: { paused: { until: '2026-11-27T11:00:00Z', reason: 'x' } }, packs: silent, now: Date.parse('2026-11-27T12:00:00Z') })
   await tick(resumed.$)
-  expect(resumed.submits).toEqual(['[bloodhound] run resumed. Ping the user once.'])
+  expect(resumed.submits).toEqual(['[bloodhound] hunt resumed. Ping the user once.'])
   await tick(resumed.$) // the packs got their wake; a pack that stays silent howls from the next tick on
   expect(resumed.submits.length).toBe(2)
 })
@@ -723,4 +723,185 @@ test('re-registering a check pack is allowed at the cap', async () => {
   const files = { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxPack: 1 } }), '/p/.git/HEAD': SHA }
   const s = setup({ files, packs: { k: { status: 'working', kind: 'check' } } })
   expect((await onAddPack(s.$, { name: 'k', kind: 'check', cwd: '/p', report: 'docs/a/k.md' })).result).toBe('Pack k re-registered.')
+})
+
+test('tick: usage.at moves only when the numbers change', async () => {
+  const at = '2026-11-27T11:00:00.000Z'
+  const same = setup({ alpha: { usage: { fiveHour: 50, week: null, resetsAt: 'R', at } }, usage: rate(50, 'R') })
+  await tick(same.$)
+  expect(same.alpha().usage.at).toBe(at)
+  const moved = setup({ alpha: { usage: { fiveHour: 50, week: null, resetsAt: 'R', at } }, usage: rate(51, 'R') })
+  await tick(moved.$)
+  expect(moved.alpha().usage.at).toBe(new Date(NOW).toISOString())
+})
+
+test('tick records the alpha cost', async () => {
+  const s = setup({ usage: { ...rate(10), cost: { usd: 1.25 } } })
+  await tick(s.$)
+  expect(s.alpha().cost).toEqual({ usd: 1.25, before: 0, session: 'sess-new' })
+})
+
+test("tick after an alpha handover adds the old session's cost to before", async () => {
+  const s = setup({ alpha: { cost: { usd: 2, before: 1, session: 'sess-old' } }, usage: { ...rate(10), cost: { usd: 0.1 } } })
+  await tick(s.$)
+  expect(s.alpha().cost).toEqual({ usd: 0.1, before: 3, session: 'sess-new' })
+})
+
+// Stop request from bloodhound-desk
+const REQ = `${ROOT}/stop-request.json`
+const req = (o: any = {}) => JSON.stringify({ run: 'r1', at: new Date(NOW - 60_000).toISOString(), by: 'bloodhound-desk', ...o })
+const stopSetup = (r: string, created: number = NOW - 3_600_000) => setup({
+  files: { [`${ROOT}/current`]: 'r1', [`${DIR}/run.json`]: JSON.stringify({ id: 'r1', goal: 'g', createdAt: new Date(created).toISOString() }), [REQ]: r },
+  alpha: { heartbeat: new Date(0).toISOString() },
+  packs: { a: { sessionId: 'sa' } },
+})
+const log = (s: ReturnType<typeof setup>, run = 'r1') => (s.files[`${ROOT}/runs/${run}/log.md`] ?? '') as string
+
+test('tick: a stop request for this run stops it, logs once with the suffix and tells the alpha', async () => {
+  const s = stopSetup(req())
+  await tick(s.$)
+  expect(s.files[REQ]).toBe('')
+  expect(log(s)).toContain(`${new Date(NOW).toISOString()} run stopped (asked from bloodhound-desk)`)
+  expect(log(s).match(/run stopped/g)).toHaveLength(1)
+  expect(s.alpha().heartbeat).toBe(new Date(0).toISOString())
+  expect(s.files[`${ROOT}/current`]).toBe('')
+  expect(s.sent.some((m) => m.to.sessionId === 'sa' && m.text.includes('You are released'))).toBe(true)
+  expect(s.submits).toHaveLength(1)
+  expect(s.submits[0]!.startsWith('[bloodhound] the user stopped the hunt from bloodhound-desk. Tell the user, then do the cleanup list:')).toBe(true)
+  expect(s.submits[0]).toContain('Clean up:')
+})
+
+test('tick: a stop request for another run is emptied and ignored', async () => {
+  const s = stopSetup(req({ run: 'r2' }))
+  s.files[`${ROOT}/runs/r2/run.json`] = JSON.stringify({ id: 'r2' })
+  await tick(s.$)
+  expect(s.files[REQ]).toBe('')
+  expect(log(s, 'r2')).toContain('stop request from bloodhound-desk ignored (other run)')
+  expect(s.alpha().heartbeat).toBe(new Date(NOW).toISOString())
+  expect(s.files[`${ROOT}/current`]).toBe('r1')
+  expect(s.submits).toEqual([])
+})
+
+test('tick: a stop request older than 10 minutes or than the hunt start is ignored', async () => {
+  const old = stopSetup(req({ at: new Date(NOW - 600_001).toISOString() }))
+  await tick(old.$)
+  expect(old.files[REQ]).toBe('')
+  expect(log(old)).toContain('(too old)')
+  expect(old.files[`${ROOT}/current`]).toBe('r1')
+  const early = stopSetup(req({ at: new Date(NOW - 120_000).toISOString() }), NOW - 60_000)
+  await tick(early.$)
+  expect(log(early)).toContain('(too old)')
+  expect(early.files[`${ROOT}/current`]).toBe('r1')
+})
+
+test('tick: a stop request with a future or unparseable at is ignored', async () => {
+  for (const at of [new Date(NOW + 60_001).toISOString(), 'gisteren']) {
+    const s = stopSetup(req({ at }))
+    await tick(s.$)
+    expect(s.files[REQ]).toBe('')
+    expect(log(s)).toContain('(bad time)')
+    expect(s.files[`${ROOT}/current`]).toBe('r1')
+  }
+})
+
+test('tick: an empty or broken stop request is no request', async () => {
+  for (const r of ['', '{kapot']) {
+    const s = stopSetup(r)
+    await tick(s.$)
+    expect(s.files[REQ]).toBe(r)
+    expect(s.alpha().heartbeat).toBe(new Date(NOW).toISOString())
+    expect(log(s)).toBe('')
+  }
+})
+
+test('tick: a stop request naming a bad run id writes nothing under runs', async () => {
+  for (const run of ['../x', 'nope']) {
+    const s = stopSetup(req({ run }))
+    const before = Object.keys(s.files).sort()
+    await tick(s.$)
+    expect(s.files[REQ]).toBe('')
+    expect(Object.keys(s.files).filter((k) => k.startsWith(`${ROOT}/runs/`) && !before.includes(k) && !k.startsWith(`${DIR}/`))).toEqual([])
+    expect(s.files[`${ROOT}/current`]).toBe('r1')
+  }
+})
+
+test('tick: a stop request for the current run is left alone by an alpha of another run', async () => {
+  const s = stopSetup(req({ run: 'r1' }))
+  s.files[`${ROOT}/current`] = 'r2'
+  s.files[`${ROOT}/runs/r2/run.json`] = JSON.stringify({ id: 'r2' })
+  const r = s.files[REQ]
+  await tick(s.$)
+  expect(s.files[REQ]).toBe(r)
+  expect(log(s, 'r2')).toBe('')
+  expect(s.submits).toEqual([])
+})
+
+test('tick: a stop that throws keeps the timer, logs the failure and tells the alpha to call stop_run', async () => {
+  const s = stopSetup(req())
+  const write = s.$.fs.write
+  s.$.fs.write = async (p: string, t: string) => { if (p === `${ROOT}/current`) throw new Error('EPERM'); return write(p, t) }
+  await tick(s.$)
+  expect(log(s)).toContain('stop request from bloodhound-desk failed')
+  expect(log(s)).not.toContain('run stopped')
+  expect(s.submits).toEqual(['[bloodhound] the user asked to stop the hunt from bloodhound-desk, but the stop failed. Call stop_run.'])
+})
+
+test('tick: a refused stop is logged and does not claim the hunt stopped', async () => {
+  const s = stopSetup(req())
+  s.$.state.set = async () => {} // the role never changes ...
+  const get = s.$.state.get
+  let n = 0
+  s.$.state.get = async () => (n++ === 0 ? get() : ({ value: { role: 'none', run: null, name: null } })) as any // ... but stop() sees no alpha role
+  await tick(s.$)
+  expect(log(s)).toContain('stop request from bloodhound-desk failed')
+  expect(s.files[`${ROOT}/current`]).toBe('r1')
+  expect(s.submits).toHaveLength(1)
+  expect(s.submits[0]).toContain('Call stop_run.')
+  expect(s.submits[0]).not.toContain('stopped the hunt')
+})
+
+test('tick: a request exactly 10 minutes old, or 60 s ahead, is accepted', async () => {
+  for (const at of [NOW - 600_000, NOW + 60_000]) {
+    const s = stopSetup(req({ at: new Date(at).toISOString() }))
+    await tick(s.$)
+    expect(log(s)).toContain('run stopped (asked from bloodhound-desk)')
+  }
+})
+
+test('tick: a JSON non-object or a non-string run is no stop', async () => {
+  for (const r of ['[]', '"x"', 'null', req({ run: 1 })]) {
+    const s = stopSetup(r)
+    await tick(s.$)
+    expect(s.files[`${ROOT}/current`]).toBe('r1')
+    expect(log(s)).not.toContain('run stopped')
+  }
+})
+
+test('tick: a request with a leading BOM is read; a symbolic link is left alone', async () => {
+  const s = stopSetup('\uFEFF' + req())
+  await tick(s.$)
+  expect(log(s)).toContain('run stopped (asked from bloodhound-desk)')
+  const l = stopSetup(req())
+  ;(l.$.fs as any).stat = async () => ({ kind: 'file', size: 1, isLink: true })
+  const r = l.files[REQ]
+  await tick(l.$)
+  expect(l.files[REQ]).toBe(r)
+  expect(l.files[`${ROOT}/current`]).toBe('r1')
+})
+
+test('tick: after the stop there is no second tick (the role is none)', async () => {
+  const s = stopSetup(req())
+  await tick(s.$)
+  const n = log(s)
+  await tick(s.$)
+  expect(log(s)).toBe(n)
+  expect(s.submits).toHaveLength(1)
+})
+
+test('onResume, then tick of the new session: the old cost goes to before', async () => {
+  const s = setup({ role: false, alpha: { sessionName: 'sess-old', heartbeat: new Date(0).toISOString(), cost: { usd: 2, before: 1, session: 'sess-old' } }, usage: { ...rate(10), cost: { usd: 0.1 } } })
+  s.files[`${ROOT}/runs/r1/run.json`] = JSON.stringify({ id: 'r1', goal: 'g', createdAt: new Date(NOW - 3_600_000).toISOString() })
+  await onResume(s.$, { id: 'r1' })
+  await tick(s.$)
+  expect(s.alpha().cost).toEqual({ usd: 0.1, before: 3, session: 'sess-new' })
 })

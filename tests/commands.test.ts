@@ -39,7 +39,7 @@ const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string;
 }
 
 test('join without a run says so', async () => {
-  expect((await join(setup({ run: false }).$, '')).text).toBe('No bloodhound run is active.')
+  expect((await join(setup({ run: false }).$, '')).text).toBe('No bloodhound hunt is active.')
 })
 
 test('join: folder name becomes a slug; role, pack file, tools and message', async () => {
@@ -76,7 +76,7 @@ test('join: bad argument is sluggified, an empty slug is rejected, traversal nev
 test('status: summary line plus one line per pack', async () => {
   const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { status: 'stuck' }, b: { status: 'review' } } })
   expect((await status(s.$)).text).toBe('2 packs · 1 needs you · 5h 62% · week –\na: stuck\nb: in review')
-  expect((await status(setup({ run: false }).$)).text).toBe('No bloodhound run is active.')
+  expect((await status(setup({ run: false }).$)).text).toBe('No bloodhound hunt is active.')
 })
 
 test('done: a pack signs off; a plain session is told no', async () => {
@@ -88,11 +88,11 @@ test('done: a pack signs off; a plain session is told no', async () => {
 
 test('stop: only the alpha; packs are told by sessionId, run cleared, role none', async () => {
   const pack = setup({ role: { role: 'pack', run: 'r1', name: 'a' } })
-  expect((await stop(pack.$)).text).toBe('Only the alpha can stop the run.')
+  expect((await stop(pack.$)).text).toBe('Only the alpha can stop the hunt.')
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa' }, b: {} } })
   await stop(s.$)
   expect(s.files[`${ROOT}/current`]).toBe('')
-  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] the run has ended. You are released.' }])
+  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] the hunt has ended. You are released.' }])
   expect(s.role().role).toBe('none')
   expect(JSON.parse(s.files[`${DIR}/alpha.json`] as string).heartbeat).toBe(new Date(0).toISOString())
 })
@@ -109,10 +109,10 @@ test('stop closes the panes and logs the stop', async () => {
 })
 
 test('stop lists cleanup', async () => {
-  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null } } })
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null, oldSessions: ['so'] } } })
   const lines = (await stop(s.$)).text.split('\n')
-  expect(lines[0]).toBe('Run r1 ended. 3 packs released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'check git worktree list for worktrees claude --bg made', 'restore worktree.bgIsolation if you changed it'])
+  expect(lines[0]).toBe('Hunt r1 ended. 3 packs released.')
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made', 'restore worktree.bgIsolation if you changed it'])
 })
 
 test('stop: no cleanup line for a cwd a shell would expand', async () => {
@@ -125,7 +125,7 @@ test('stop: no cleanup line for a cwd a shell would expand', async () => {
 test('stop: the old alpha of an earlier run does not stop the current run; a new run survives the stop', async () => {
   const s = setup({ role: { role: 'alpha', run: 'r0', name: null }, packs: { a: { sessionId: 'sa' } } })
   s.files[`${ROOT}/runs/r0/alpha.json`] = JSON.stringify({ sessionName: 'sid-me', heartbeat: new Date(NOW).toISOString(), usage: {}, paused: null })
-  expect((await stop(s.$)).text).toBe('Only the alpha can stop the run.')
+  expect((await stop(s.$)).text).toBe('Only the alpha can stop the hunt.')
   expect(s.files[`${ROOT}/current`]).toBe('r1')
   // the run is replaced while stop works: only the run that was stopped is cleared
   const t = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null } })
@@ -137,14 +137,14 @@ test('stop: the old alpha of an earlier run does not stop the current run; a new
 
 test('stop: an old alpha (alpha.json names another, live session) cannot stop the run', async () => {
   const s = setup({ role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa' } } })
-  expect((await stop(s.$)).text).toBe('Only the alpha can stop the run.')
+  expect((await stop(s.$)).text).toBe('Only the alpha can stop the hunt.')
   expect(s.files[`${ROOT}/current`]).toBe('r1')
 })
 
 test('I10: any session can stop a run whose alpha is gone; not while the alpha lives', async () => {
   const s = setup({ role: { role: 'pack', run: 'r1', name: 'a' }, packs: { a: { sessionId: 'sa' } } })
   s.files[DIR + '/alpha.json'] = JSON.stringify({ sessionName: 'alpha-1', heartbeat: new Date(NOW - 600_000).toISOString(), usage: {}, paused: null })
-  expect((await stop(s.$)).text).toContain('Run r1 ended')
+  expect((await stop(s.$)).text).toContain("Hunt r1 ended")
   expect(s.files[ROOT + '/current']).toBe('')
 })
 
@@ -171,6 +171,12 @@ test('stop judges the alpha by the run limits', async () => {
     s.files[DIR + '/alpha.json'] = JSON.stringify({ sessionName: 'alpha-1', heartbeat: new Date(NOW - 100_000).toISOString(), usage: {}, paused: null })
     return s
   }
-  expect((await stop(old().$)).text).toBe('Only the alpha can stop the run.') // 100 s is inside the default 180 s
-  expect((await stop(old({ aliveMs: 90_000 }).$)).text).toContain('Run r1 ended')
+  expect((await stop(old().$)).text).toBe('Only the alpha can stop the hunt.') // 100 s is inside the default 180 s
+  expect((await stop(old({ aliveMs: 90_000 }).$)).text).toContain("Hunt r1 ended")
+})
+
+test('stop with a note writes one log line with the note', async () => {
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null } })
+  await stop(s.$, 'asked from bloodhound-desk')
+  expect(s.files[`${DIR}/log.md`]).toBe(`${new Date(NOW).toISOString()} run stopped (asked from bloodhound-desk)\n`)
 })

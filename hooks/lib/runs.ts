@@ -3,7 +3,7 @@ import type { AlphaFile, Limits, PackFile, RunFile, Verdict } from './types'
 
 // Loose on purpose: every function only needs fs and env of the engine's `$`.
 type Dollar = {
-  fs: { read: (p: string) => Promise<string>; write: (p: string, t: string) => Promise<void>; list: (p?: string) => Promise<{ name: string }[]> }
+  fs: { read: (p: string) => Promise<string>; write: (p: string, t: string) => Promise<void>; list: (p?: string) => Promise<{ name: string }[]>; stat?: (p: string) => Promise<{ kind: string; size: number; isLink?: boolean }>; exists?: (p: string) => Promise<boolean> }
   env: { get: (n: string) => Promise<string | undefined> }
 }
 
@@ -56,10 +56,29 @@ export async function listPacks($: Dollar, id: string): Promise<PackFile[]> {
   return packs.filter((p): p is PackFile => p !== null)
 }
 
-// shortcut: read + write, so two simultaneous appends can lose a line; fine for one alpha.
+export const LOG_MAX = 3 * 1024 * 1024
+// shortcut: read + write, so two simultaneous appends (or two splits at once, which can duplicate log-<n>.md) can lose a line; fine for one alpha.
+// shortcut: a log.md over 4 MiB from 0.6.0 can be neither read nor split; new lines are dropped, not the old ones.
 export async function appendLog($: Dollar, id: string, line: string): Promise<void> {
-  const path = `${await runDir($, id)}/log.md`
-  const old = await $.fs.read(path).catch(() => '')
+  const dir = await runDir($, id)
+  const path = `${dir}/log.md`
+  // A fake or older fs without stat throws here: treated as 'no such file'.
+  const stat = async (p: string) => { try { const s = await $.fs.stat!(p); return s?.kind === 'file' ? s : null } catch { return null } }
+  const exists = async (p: string) => (await stat(p)) !== null
+  const size = (await stat(path))?.size ?? null
+  if (size !== null && size > LOG_MAX) {
+    const old = await $.fs.read(path).catch(() => null)
+    if (old === null) return
+    for (let n = 1; n <= 1000; n++) {
+      if (await exists(`${dir}/log-${n}.md`)) continue
+      await $.fs.write(`${dir}/log-${n}.md`, old)
+      await $.fs.write(path, `${line}\n`)
+      return
+    }
+    return
+  }
+  let old = ''
+  try { old = await $.fs.read(path) } catch { if (size !== null || (await Promise.resolve().then(() => $.fs.exists!(path)).catch(() => false))) return } // may be there but unreadable: never overwrite
   await $.fs.write(path, `${old}${line}\n`)
 }
 
