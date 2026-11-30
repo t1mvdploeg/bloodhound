@@ -21,7 +21,6 @@ If `start_run` and the other run tools are not in your tool list, load them with
 
 1. If `current` already has a hunt, refuse a new goal and offer `resume <run-id>` or the `stop_run` tool. If the argument is a path to an existing file, read it as the goal and its context.
 2. Intake with `AskUserQuestion`: a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Always ask:
-   - whether `worktree.bgIsolation` may be `none` for this hunt. With isolation on, `claude --bg` puts a pack in a worktree of its own, which clashes with the worktrees you create. On yes, set it to `none` in the project's `.claude/settings.local.json`, put the user's yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop (see Finish). On no, or if that edit is denied, start no build packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it;
    - whether a pack that depends on another may start by itself once that dependency is approved;
    - whether two review pups may run at each sign-off (costs tokens, catches the most);
    - whether the user is away (then you keep `report.md`, see Finish);
@@ -29,15 +28,29 @@ If `start_run` and the other run tools are not in your tool list, load them with
    Settle the mandate: you decide anything reversible plus small product choices; everything else goes to the user.
 3. Plan in a few lines. A brief with more than about three big tasks is split into several packs; propose the split. Start at most `maxPack` packs at once (the `Caps:` line of `start_run`/`resume_run`), and at most `maxHeavy` heavy builds (cargo and the like) at once. Register a pack with `add_pack` only right before you start it; keep the rest of the plan in your own list. A pack that depends on another may be registered early with `dependsOn`: it does not count toward maxPack until its dependency is approved, and the 'can start' notice needs it registered. Open packs count toward maxPack; approved packs, packs dead for `aliveMs` and planned packs waiting on `dependsOn` do not. A refused `add_pack` says `maxPack M reached (N open). Wait until one is approved or stops; a new cap from /bloodhound:kennel applies to the next run.`; a refused pup start says `maxPups M reached (N running)`. Put the hunt's `maxPups` in every brief: a pack cannot read it itself. A pack depends on the one pack it needs, never on a whole wave: start it the moment that dependency is approved. Write acceptance criteria per pack.
 4. Call `start_run({ goal, mandate, criteria, decisions, limits? })`; for `resume <run-id>` call `resume_run({ id })`: its result carries the handover text (the mod archives the file as `handover-<time>.md` and empties `handover.md`); then read `log.md` and every `log-<n>.md` (registrations, verdicts and the user's decisions may be there). `limits` overrides defaults for this hunt: `packHandoverAt` 40, `silentMin` 30, `maxRejections` 3.
-5. Before the first pack, say in one line: packs x pups, models per role, rough hours, and the natural stop point.
+5. Before the first worktree of any kind: check that `.claude/worktrees/` is git-ignored, then run `git status --porcelain` in the project. If it lists anything, tell the user that packs only see committed work, and ask: commit first, or go on without it. A repo without a commit needs one first. Never commit for the user without their yes. Then, before the first pack, say in one line: packs x pups, models per role, rough hours, and the natural stop point.
 6. Register each pack right before starting it: `add_pack({ name, kind: 'build', cwd, dependsOn?, model?, verify?, evidence? })`. Give `verify: '<exact test command>'` to every build pack whose project has tests, and `evidence: 'screens'` to every pack with a screen; put the same command and the screenshot widths in the brief. A pack with `verify` cannot sign off without a passing `tests` entry for that command, and one with `evidence: 'screens'` not without readable screenshot paths. A session that is not registered never becomes a pack, so a stale worktree or a second window cannot join by accident. The mod checks the name (letters, digits, `_`, `-`) and that a build pack's `cwd` ends in `.claude/worktrees/bh-<name>`; a research pack needs `fields` and a relative `report` ending in `.md`.
 7. Per build pack, from the project repo (one command per call; no `&&` or `;`, they trigger permission prompts on the phone):
    - `git worktree add .claude/worktrees/bh-<name> -b bloodhound/<run>/<name>` (inside the project; make sure `.claude/worktrees/` is git-ignored)
-   - copy the project's `.claude/settings.local.json` into the worktree
+   - copy the project's `.claude/settings.local.json` into the worktree, if there is one. If that is denied, do not try another way: go on without it and tell the user
    - write the brief per `references/brief-template.md` to a file in the run folder, `briefs/<name>.md`. Never put a brief on the command line as typed text: it contains backticks and `$`, which the shell would run or escape
-   - in the worktree, start the pack with the file's content. Bash: `claude --bg --name bh-<name> --model <model> --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<name> --model <model> --permission-mode auto (Get-Content -Raw <file>)`. Keep the folder name `bh-<name>`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+   - start the pack in the worktree with the file's content; `<cwd>` is the `cwd` you registered. This is the one command that may chain (see Stay in the project root). Bash: `(cd "<cwd>" && claude --bg --name bh-<name> --model <model> --permission-mode auto "$(cat "<file>")")`. PowerShell: `Push-Location "<cwd>"; try { claude --bg --name bh-<name> --model <model> --permission-mode auto (Get-Content -Raw "<file>") } finally { Pop-Location }`. Keep the folder name `bh-<name>`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
    A pack with `dependsOn` waits; give it the summaries of its dependencies in the brief when it starts.
    Read `references/lessons.md` before the first start.
+
+Never change `worktree.bgIsolation` or any other setting for a hunt: `claude --bg` adds no worktree of its own to a session that starts inside one, and every pack you start in a git project does.
+
+## Stay in the project root
+
+Never `cd` into a worktree with a command of its own. Claude Code then moves your session there and tells you to stay, and you can no longer start the other packs or remove that worktree. Start a pack exactly as written above: the folder change ends with the command. For anything else in a worktree use `git -C <worktree>`, absolute paths, or the same form (Bash: `(cd "<worktree>" && <command>)`). Should Claude Code tell you that you are in a worktree after all, follow that, start no more packs, and tell the user.
+
+## Report worktree
+
+Research and check packs (the fetch, dig, nose, trail and sniff skills) share one worktree per hunt, `<report worktree>` = `<project root>/.claude/worktrees/reports-<run-id>`. It is the `cwd` you register for each of them and the `<cwd>` of their start command, also for retests and after a handover.
+- Before you register the first pack, take a report folder (`docs/.../<topic>`) that exists neither in the project nor in the report worktree. If it exists, add a number to the topic (`<topic>-2`), so an older report is never mixed up with a new one.
+- Make it from the project root, after `start_run`: `git worktree add --detach .claude/worktrees/reports-<run-id>`. It has no branch, and its HEAD must stay where it is. Write its commit (`git -C <report worktree> rev-parse HEAD`) to `log.md` at once. If a pack says that HEAD moved, do not register it again: put the worktree back with `git -C <report worktree> checkout --detach <that commit>`, and tell every open pack in it with `tell_pack` to check again what it read in the meantime. If that checkout is refused, ask the user; never force it. If the worktree has to be made again, use that same commit. A fresh worktree has no `node_modules`, build output or untracked files: install there what the packs' commands need. A brief that needs an untracked file gives its absolute path in the project, to read only.
+- When all research or check packs of a phase are approved, and before you write the overview, move their files (the report, the `.json` next to it, its screenshots) to the same paths in the project. From then on give those packs no more work: extra work goes to a new pack with a new name. Move retest reports once the last retest is approved. Never overwrite a file there: if one exists, ask the user. Write `overview.md` in the project. For nose, trail and sniff it names the commit that was checked, and says so if the project has moved on since.
+- A project that is not a git repository has no isolation: fetch and dig use `<project root>` as `<report worktree>` there, and nothing has to be moved. Check packs need git.
 
 ## Loop
 
@@ -76,9 +89,11 @@ Briefs tell packs: per fix only that fix's tests, the full suite only at `done`,
 
 When all packs are approved, give the user one summary (PushNotification too): what was built, what was decided, which branches are ready. Merge to main only after the user agrees. Never push. Merge the pinned commit of each approved pack (`pinned` in `pack/<name>.json`, or `commit` in `verdicts/<name>.json`), not the branch head: check that `git rev-parse <branch>` equals it; otherwise merge the pinned commit, or ask the pack for a new sign-off.
 
-Then call `stop_run`. Its result lists what to clean up (worktrees, branches, background sessions, the `bgIsolation` setting). Once the user has agreed to the merge, remove the worktrees and branches that were merged. Ask the user first for anything that was not merged. Then tell the user what stayed and why.
+Then call `stop_run`. Its result lists what to clean up (worktrees, branches, background sessions). Once the user has agreed to the merge, remove the worktrees and branches that were merged. Ask the user first for anything that was not merged. Then tell the user what stayed and why.
 
-Restore `bgIsolation` by editing only that key back to the old value from `decisions` in `run.json`; take the key out if it was not set, even if that leaves `{}`. Never delete the file: it may hold other settings. If the edit is denied, do not try another way: tell the user which key to change.
+Remove the report worktree last. `git worktree remove` deletes git-ignored files without a word, so that it succeeds proves nothing. First look on disk in the report folder of every registered research and check pack, approved or not, also in folders that git ignores, and move what is there to the project (overwrite nothing; say which reports were not approved). Then run `git -C <report worktree> status --porcelain -uall --ignored=matching` (it names an ignored folder once, not every file in it): anything other than installed or built files (such as `node_modules`) stays, and you ask the user. Then a plain `git worktree remove`. If git refuses, look at what is left and ask the user. Never use `--force`.
+
+Only for a hunt started before 0.8.0, when `decisions` in `run.json` hold an old `bgIsolation` value: restore it by editing only that key back to that value; take the key out if it was not set, even if that leaves `{}`. Never delete the file: it may hold other settings. If the edit is denied, do not try another way: tell the user which key to change.
 
 Also update the project's handoff, and list which `.md` files were updated and which were not. Give the state in five lines: branch, equal to GitHub, uncommitted, local-only branches, what waits for the user. Still never push. Write a ready prompt for a follow-up session to `followup.md` in the run folder, with no choices the user did not make.
 
@@ -90,14 +105,14 @@ Side work (README, logos, other projects) goes in a separate session, not in you
 
 A session reopened with `claude --resume` is no longer the alpha (no pane, no heartbeat): run `/bloodhound:alpha resume <run>` in it.
 
-Pack: at its context limit (default 40%) a pack writes its own handover and calls `handover`; you start the fresh pack as above. A research pack has no worktree, so the restart brief must again start with the marker line `bloodhound pack <domain> run <run-id>`; without it the new session does not become the pack.
+Pack: at its context limit (default 40%) a pack writes its own handover and calls `handover`; you start the fresh pack as above. Always restart it in the `cwd` it is registered with (`pack/<name>.json`; before 0.8.0 that is the project root for research and check packs). The restart brief of a research or check pack must again start with the marker line `bloodhound pack <name> run <run-id>`; without it the new session does not become the pack. A build pack that joined with `/bloodhound-join` outside `.claude/worktrees/bh-<name>` cannot be restarted with `claude --bg`: ask the user to open a session in its folder and type `/bloodhound-join <name>`.
 
 Alpha: on `your context is at <n>%`, write `handover.md` in the run folder (state, open questions, per-pack status, next steps). Open a new terminal tab with `claude --remote-control <name> -n <name> "/bloodhound:alpha resume <run>"`.
 
 Windows: use PowerShell, not Git Bash (Git Bash path-converts a leading `/bloodhound:...` argument). First remove `NO_COLOR` and `CLAUDE*` from the environment, because a new tab inherits them and then has no colours and no transcript:
 
 ```powershell
-Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item; Start-Process wt -ArgumentList 'new-tab -d "<cwd>" pwsh -NoExit -Command "claude --remote-control <name> -n <name> ''/bloodhound:alpha resume <run>''"'
+Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item; Start-Process wt -ArgumentList 'new-tab -d "<project root>" pwsh -NoExit -Command "claude --remote-control <name> -n <name> ''/bloodhound:alpha resume <run>''"'
 ```
 
 Without Windows Terminal, `Start-Process pwsh -ArgumentList ...` with the same `-NoExit -Command ...` works too.
@@ -105,7 +120,7 @@ Without Windows Terminal, `Start-Process pwsh -ArgumentList ...` with the same `
 macOS: open a new Terminal window. It starts a fresh login shell, so nothing needs removing from the environment:
 
 ```sh
-osascript -e 'on run argv' -e 'tell application "Terminal" to do script (item 1 of argv)' -e 'end run' "cd '<cwd>' && claude --remote-control <name> -n <name> '/bloodhound:alpha resume <run>'"
+osascript -e 'on run argv' -e 'tell application "Terminal" to do script (item 1 of argv)' -e 'end run' "cd '<project root>' && claude --remote-control <name> -n <name> '/bloodhound:alpha resume <run>'"
 ```
 
 Wait until `alpha.json` shows a new session name, tell the user in one line where it continues, then end your turn; do not call `stop_run` or any run tool. From then on you answer nothing about the hunt: if asked, say only "I handed over; ask the new alpha." The new alpha talks to the packs with `tell_pack`; packs do not take instructions from any other session.

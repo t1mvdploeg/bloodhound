@@ -19,8 +19,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the scope: period, region, language, what counts as an item;
 - the fields every item needs, per domain (for example price, license, last release). Each field must be answerable with a source;
 - what to leave out;
-- when it is done (how many items, how deep);
-- `worktree.bgIsolation`: research packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`. On yes, put that yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop as in Finish of the alpha skill. If the user says no or that edit is denied, do not start the packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it.
+- when it is done (how many items, how deep).
 
 Name a topic slug (for example `open-source-issue-trackers`). Reports go to `docs/research/<topic>/` in the user's project, never in a plugin repo.
 
@@ -30,10 +29,10 @@ Before starting, say in one line how heavy the hunt is (packs x pups, models per
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open.
-2. Per domain, register the pack right before you start it (open packs count toward `maxPack`; keep the other domains in your own list): `add_pack({ name: <domain>, kind: 'research', cwd: <project root>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
+1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+2. Per domain, register the pack right before you start it (open packs count toward `maxPack`; keep the other domains in your own list): `add_pack({ name: <domain>, kind: 'research', cwd: <report worktree>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/research-brief.md` to a file in the run folder, `briefs/<domain>.md`. Its FIRST line must be exactly `bloodhound pack <domain> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
-4. From the project root (one command per call), start the pack with the file's content. Bash: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto "$(cat <file>)"`. PowerShell: `claude --bg --name bh-<domain> --model sonnet --permission-mode auto (Get-Content -Raw <file>)`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+4. From the project root, start the pack in the report worktree (`<cwd>` is `<report worktree>`; stay in the project root, see the alpha skill) with the file's content. Bash: `(cd "<cwd>" && claude --bg --name bh-<domain> --model sonnet --permission-mode auto "$(cat "<file>")")`. PowerShell: `Push-Location "<cwd>"; try { claude --bg --name bh-<domain> --model sonnet --permission-mode auto (Get-Content -Raw "<file>") } finally { Pop-Location }`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 
@@ -59,4 +58,4 @@ When every pack is approved, write `docs/research/<topic>/overview.md` yourself:
 
 The old alpha, once the new tab is open, ends its turn and answers nothing more about the hunt (if asked: "I handed over; ask the new alpha."); the new alpha uses `tell_pack`.
 
-A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it from the project root the same way (brief written to `briefs/<domain>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <domain> run <run-id>`, followed by: read the handover file and continue; do not redo finished items.
+A pack at its context limit calls `handover`; you get `[bloodhound] <name> handed over: ...`. Restart it in its registered `cwd` the same way (brief written to `briefs/<domain>.md`, started with the file's content), with the brief whose first line is again `bloodhound pack <domain> run <run-id>`, followed by: read the handover file and continue; do not redo finished items.

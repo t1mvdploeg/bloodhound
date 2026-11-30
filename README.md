@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.7.1-FA5252" alt="version 0.7.1">
+  <img src="https://img.shields.io/badge/version-0.8.0-FA5252" alt="version 0.8.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -91,7 +91,7 @@ With `fix`, confirmed findings of medium severity and up become build packs with
 
 - **Requirements.** Claude Code 2.1.322 or newer with mods, `git`, and a project folder you have trusted (run `claude` there once). `/bloodhound:trail` (and `/bloodhound:sniff` with a site) also needs Claude in Chrome connected; `/bloodhound:dig` needs REA (the `reverse-engineer-anything` skill).
 - **Fresh session.** Start one after installing or updating: an old session keeps the previous version loaded. Until you start a hunt, the plugin does nothing.
-- **One setting.** The alpha asks whether it may set `worktree.bgIsolation` to `none` for the hunt, and restores it at the end. Left on, `claude --bg` puts every pack in a worktree of its own, which breaks the worktrees the alpha makes; on no, an alpha hunt starts no build packs, and research, audit and qa hunts start no packs at all.
+- **No settings changed.** Every pack in a git project runs in a worktree the alpha makes, so `claude --bg` adds none of its own. Packs only see committed work; the alpha asks first when something is uncommitted. Research, audit and qa packs share one worktree, and the alpha moves their reports into your project.
 - **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon or dashboard. One hunt at a time.
 - **Cleanup.** `/bloodhound-stop` lists the worktrees, branches and sessions to remove; nothing is deleted for you. State lives in `~/.claude/bloodhound/`. Uninstall with `claude plugin uninstall bloodhound@bloodhound`.
 

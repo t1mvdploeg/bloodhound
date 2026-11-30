@@ -206,8 +206,8 @@ async function checkGaps($: Dollar, p: PackFile): Promise<{ gaps: string[]; evid
   if (pups < items.length) gaps.push(`confirm each finding with its own pup (${items.length} finding${items.length === 1 ? '' : 's'}, ${pups} pup${pups === 1 ? '' : 's'})`)
   if (p.headAtStart) {
     const head = p.cwd ? await worktreeHead($, p.cwd) : null
-    if (!head) gaps.push('could not read the project HEAD')
-    else if (head !== p.headAtStart.toLowerCase()) gaps.push(`the project moved from ${p.headAtStart} to ${head} during the check. Ask the alpha to register this pack again.`)
+    if (!head) gaps.push('could not read the HEAD of this folder')
+    else if (head !== p.headAtStart.toLowerCase()) gaps.push(`HEAD moved from ${p.headAtStart} to ${head} in ${p.cwd} during the check. Ask the alpha; do not change it yourself.`)
   }
   return { gaps, evidence: items.map((i) => i?.evidence).filter((x) => typeof x === 'string') }
 }

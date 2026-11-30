@@ -25,8 +25,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs, and the overview says so;
 - the checks: the test command (from `package.json`, `Cargo.toml`, the project's CLAUDE.md, or ask) and `scripts/leak-check.mjs` if the project has one, with its arguments;
 - the oplevercheck: only if the skill `oplevercheck-website` is installed and the project is a site. Offer it; it is not part of the plugin;
-- the models: angle, flow and oplevercheck packs and their confirm pups Opus 5.5; the checks pack Sonnet 5.5;
-- `worktree.bgIsolation`: check packs need it set to `none`, as in the nose skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`. On yes, put that yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop as in Finish of the alpha skill. If the user says no or that edit is denied, do not start the packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it.
+- the models: angle, flow and oplevercheck packs and their confirm pups Opus 5.5; the checks pack Sonnet 5.5.
 
 Name a topic slug (for example `v1-2-release`). Every report goes to `docs/release/<topic>/` in the project; `<dir>` in the briefs below is `docs/release/<topic>`.
 
@@ -36,13 +35,13 @@ Before starting, say in one line how heavy the hunt is (packs, up to 10 findings
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part ran or is named as not checked, every finding has a scenario or screenshot and a confirmation, the overview says ready or not ready with the reason.
-2. Register each pack right before you start it (`kind: 'check'`, `cwd: <project root>`; open packs count toward `maxPack`; keep the rest in your own list):
+1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part ran or is named as not checked, every finding has a scenario or screenshot and a confirmation, the overview says ready or not ready with the reason. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+2. Register each pack right before you start it (`kind: 'check'`, `cwd: <report worktree>`; open packs count toward `maxPack`; keep the rest in your own list):
    - per angle: `add_pack({ name: <angle>, kind: 'check', cwd, report: 'docs/release/<topic>/<angle>.md', model })`, brief per `../nose/references/check-brief.md`;
    - per flow: `add_pack({ name: <flow>, kind: 'check', cwd, report: 'docs/release/<topic>/<flow>.md', evidence: 'screens', model })`, brief per `../trail/references/qa-brief.md` (`<pack>` = `<flow>`);
    - checks: `add_pack({ name: 'checks', kind: 'check', cwd, report: 'docs/release/<topic>/checks.md', model })`, brief per `references/checks-brief.md`;
    - oplevercheck (if chosen): `add_pack({ name: 'oplevercheck', kind: 'check', cwd, report: 'docs/release/<topic>/oplevercheck.md', evidence: 'screens', dependsOn: [<flows>], model })`. Its brief is the trail skill's qa brief with this task: run the `oplevercheck-website` skill against the site, turn each failed point into a finding (bundle them by severity into at most 10), and send any question the skill wants to ask the user through `ask_alpha`. Every finding needs a screenshot in `<dir>`: for a point that is not visual (headers, a missing legal page), take a screenshot of the page or the response that shows it. The pack writes only in `<dir>` and installs nothing, also when the oplevercheck skill suggests otherwise.
-3. Write each brief to `briefs/<name>.md` in the run folder, FIRST line exactly `bloodhound pack <name> run <run-id>`, and start the pack from the project root as in the nose skill.
+3. Write each brief to `briefs/<name>.md` in the run folder, FIRST line exactly `bloodhound pack <name> run <run-id>`, and start the pack in the report worktree as in the nose skill.
 
 ## Review
 
@@ -53,7 +52,7 @@ On `<name> signed off for review.`: angle packs as in the nose skill's Review, f
 When every pack is approved, write `docs/release/<topic>/overview.md` yourself:
 1. The first line is one of three, with the reason in one sentence:
    - `Not ready`: a confirmed finding of medium or higher, or a failing check;
-   - `Not fully checked: <parts>`: nothing is red, but a chosen part did not run (for example the leak check script is missing). Never `Ready` while a chosen part is `not checked`;
+   - `Not fully checked: <parts>`: nothing is red, but a chosen part did not run (for example the leak check script is missing), or a flow or the oplevercheck ran against an app whose commit is not verified (see Which commit ran in the trail skill). Such a part is `not checked` for this commit, with its result next to it. Never `Ready` while a chosen part is `not checked`;
    - `Ready`: every chosen part ran and is green.
 2. Per part (each angle, each flow, each check command, the oplevercheck): `green`, `red` or `not checked`, with a link to its report. Parts the project does not have (no site, so no flows) are listed once as `not applicable`; they do not block `Ready`.
 3. The confirmed findings by severity (critical first), each with the part, where or the steps, and the scenario or screenshot.
@@ -64,9 +63,9 @@ Without `fix`, give the user the overview and follow Finish in the alpha skill.
 ## Fix and retest (with `fix`)
 
 1. Group the confirmed findings of medium and higher into build packs (about three big tasks per pack at most), as in the alpha skill: worktree, brief, `verify` with the test command, the normal review. Their brief says: do not use Claude in Chrome. Low findings stay in the overview.
-2. When a fix is approved, check that `git -C <worktree> rev-parse HEAD` is the approved commit. Retest each red part on that fix with a new check pack: an approved pack cannot be registered again, so its name is `<part>-retest-<n>`, and it counts toward `maxPack`. Every retest pack runs in the project root (`cwd: <project root>`, report `docs/release/<topic>/<part>-retest-<n>.md`), never in the worktree: a session started in `.claude/worktrees/bh-<name>` can be taken over as that build pack.
+2. When a fix is approved, check that `git -C <worktree> rev-parse HEAD` is the approved commit. Retest each red part on that fix with a new check pack: an approved pack cannot be registered again, so its name is `<part>-retest-<n>`, and it counts toward `maxPack`. Every retest pack runs in the report worktree (`cwd: <report worktree>`, report `docs/release/<topic>/<part>-retest-<n>.md`), never in the fix worktree: a session started in `.claude/worktrees/bh-<name>` can be taken over as that build pack.
    - angle part: the same brief, with the scope `git diff <base>..<fix commit>` and the code read with `git show <fix commit>:<path>`, as in the nose skill's Scope for ranges;
-   - checks part: the same brief, with each command run in the fix worktree (`cd <worktree> && <command>`);
+   - checks part: the same brief, with each command run in the fix worktree (Bash: `(cd "<worktree>" && <command>)`, PowerShell: `Push-Location "<worktree>"; try { <command> } finally { Pop-Location }`);
    - flow part: as in the trail skill's Fix and retest (temporary server from the worktree on a free port that is not in the user's port list, one at a time), with the report path above.
    While a retest runs against a build pack's fix, give that build pack no new work: a new commit there would move what the retest checks.
 3. Green means the part is done; red means a new fix round on the same build pack and a retest with the next `<n>`. After 3 rounds for one part, ask the user.
@@ -76,4 +75,4 @@ Then follow Finish in the alpha skill. Do not commit or push unless the user ask
 
 ## Handover
 
-As in the nose skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it from its `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished work.
+As in the nose skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it in its registered `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished work.

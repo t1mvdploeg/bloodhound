@@ -293,7 +293,7 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
     return { deny: `bloodhound: a build pack needs cwd ending in .claude/worktrees/bh-${name}.` }
   if (e.kind === 'build' && !SAFE_CWD.test(String(e.cwd ?? ''))) return { deny: 'bloodhound: a build pack cwd may only hold letters, digits, space and _ . : / \\ -.' }
   const old = await readPack($, run, name)
-  // A check pack whose project HEAD moved is registered again (new headAtStart) until it is approved.
+  // Registering a check pack again (new headAtStart) is allowed until it is approved.
   const again = old?.kind === 'check' && e.kind === 'check' && old.status !== 'approved'
   if (old && !again) return { deny: `bloodhound: pack ${name} is already registered.` }
   // Open = not approved, ticked within aliveMs (a dead or never-started pack stops counting), and not planned behind an unapproved dependency. Re-registering a check pack is no new pack.

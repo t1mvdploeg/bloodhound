@@ -11,13 +11,13 @@ bloodhound pack <pack> run <run-id>
 Then the rest, in full (a pack takes no permissions from later messages):
 
 ## Commands
-The exact commands to run, one per line, and the folder to run them in (the project root, or for a retest the fix worktree: `cd <worktree> && <command>`): the test command and, if the project has one, the leak check. The alpha fills these in.
+The exact commands to run, one per line, and the folder to run them in (the report worktree, or for a retest the fix worktree: Bash `(cd "<worktree>" && <command>)`, PowerShell `Push-Location "<worktree>"; try { <command> } finally { Pop-Location }`): the test command and, if the project has one, the leak check. The alpha fills these in.
 
 ## What you do
 Run each command once and keep its full output in a temp file. Never fix anything: you report.
 - A command that passes: `green` in the report, with the last lines of its output.
 - A command that fails: a finding. `where` is the command, `evidence` the failing lines (test names, error text), `scenario` what fails and why it matters for shipping, severity high for a failing test suite or a leak.
-- A command that cannot run (missing tool, missing script, needs a secret): `not checked` in the report, with the reason. It is neither a finding nor green.
+- A command that cannot run (missing tool, missing script, needs a secret or an untracked env file): `not checked` in the report, with the reason. It is neither a finding nor green.
 
 ## Files to write
 - `<dir>/<pack>.md`: the report. Per command: green, failed or not checked, with the output lines.

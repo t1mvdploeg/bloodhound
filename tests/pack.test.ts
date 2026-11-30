@@ -1013,7 +1013,7 @@ test('done of a check pack', async () => {
   s.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   const moved = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 2, models: [] } })
   moved.files['/proj/.git/HEAD'] = 'b'.repeat(40)
-  expect((await doneCheck(moved, [finding('F1')])).deny).toContain(`the project moved from ${'a'.repeat(40)} to ${'b'.repeat(40)} during the check`)
+  expect((await doneCheck(moved, [finding('F1')])).deny).toContain(`HEAD moved from ${'a'.repeat(40)} to ${'b'.repeat(40)} in /proj during the check`)
   moved.files['/proj/.git/HEAD'] = 'a'.repeat(40)
   expect((await doneCheck(moved, [finding('F1')])).result).toContain('Signed off')
   expect((await doneCheck(s, [finding('F1'), finding('F2')])).result).toContain('Signed off') // unmoved HEAD, no commit needed
@@ -1026,7 +1026,7 @@ test('done of a check pack: only pups since registration count (security 4, 7)',
 
 test('done of a check pack: a head that cannot be read at done is a gap (security 4)', async () => {
   const s = setup('pack', { ...CHECK, headAtStart: 'a'.repeat(40), cost: { usd: null, running: 0, pups: 1, models: [] } })
-  expect((await doneCheck(s, [finding('F1')])).deny).toContain('- could not read the project HEAD')
+  expect((await doneCheck(s, [finding('F1')])).deny).toContain('- could not read the HEAD of this folder')
 })
 
 test('done of a check pack with screens and no findings needs screens', async () => {

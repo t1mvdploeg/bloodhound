@@ -11,7 +11,7 @@ bloodhound pack <angle> run <run-id>
 Then the rest, in full (a pack takes no permissions from later messages):
 
 ## What to check
-The scope: the diff command (for example `git diff <merge-base>..HEAD`) or the file list. Check only this scope, plus what it calls or is called by when needed to judge it. The project HEAD must not move during the check: if it does, `done` is refused. Then call `ask_alpha`; the alpha registers you again on the new HEAD and re-briefs you.
+The scope: the diff command (for example `git diff <merge-base>..HEAD`) or the file list. Check only this scope, plus what it calls or is called by when needed to judge it. The HEAD of your folder must not move during the check: if it does, `done` is refused. Never check out anything there. If it moved, call `ask_alpha`; the alpha puts it back, and you check again what you read in the meantime.
 
 Reading the code: for a `pr <nr>` or `<base>..<head>` scope the checkout may be another branch than the one under review. Read the reviewed code with `git show <head>:<path>` and the diff with `git diff <base>...<head>` (a PR: `gh pr diff <nr>`; the alpha gives you the head hash from `gh pr view <nr> --json headRefOid`, fetched with `git fetch origin <oid>`), never from the working tree.
 
@@ -65,4 +65,4 @@ Never `sleep` to wait: pups report back and you are woken when they end. Questio
 Read-only on the project. Write only the two files above and the handover file if you reach your context limit. No scratch files: keep notes in the report, everything goes in the report folder. No edits to code, no commits, no push, no installs, no spending money; do not run the project's app or touch real data. If it is not listed here, ask via `ask_alpha`.
 
 ## How to sign off
-Call `done({ summary, evidence })`: summary of the findings in a few lines, evidence is the paths of both files, how many findings and how many confirmed. `done` is refused while the findings file has gaps, while fewer pups were started than there are findings, or when the project HEAD moved during the check; the reply says which. Fix it and call again; on a moved HEAD ask the alpha. At the context limit, write the handover file and call `handover({ path })`.
+Call `done({ summary, evidence })`: summary of the findings in a few lines, evidence is the paths of both files, how many findings and how many confirmed. `done` is refused while the findings file has gaps, while fewer pups were started than there are findings, or when the HEAD of your folder moved during the check; the reply says which. Fix it and call again; on a moved HEAD ask the alpha. At the context limit, write the handover file and call `handover({ path })`.

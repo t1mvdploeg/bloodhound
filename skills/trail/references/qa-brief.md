@@ -78,4 +78,4 @@ Call the `done` tool yourself (the user's `/bloodhound-done` passes no screensho
 - evidence: the paths of both files, how many findings and how many confirmed;
 - screens: the screenshot paths in `<dir>/<pack>/`. Always pass them, also when the flow is clean.
 
-`done` is refused while the findings file has gaps, while a screenshot is missing or outside the report folder, while fewer pups were started than there are findings, or when the project HEAD moved; the reply says which. Fix it and call again. At the context limit, close your tabs, put the window size back, write the handover file (which step you are on) and call `handover({ path })`.
+`done` is refused while the findings file has gaps, while a screenshot is missing or outside the report folder, while fewer pups were started than there are findings, or when the HEAD of your folder moved; the reply says which. Fix it and call again. At the context limit, close your tabs, put the window size back, write the handover file (which step you are on) and call `handover({ path })`.

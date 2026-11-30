@@ -27,8 +27,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - where the rebuild goes: a folder in this project or a new project, and the test command for `verify`;
 - the fields per part: `what` (what it does), `where` (function, address, file or endpoint), `evidence` (the REA result it rests on), `confidence`, `openQuestions`; change them if the user wants something else;
 - `auto` or not, unless it was the last word;
-- the models: packs Opus 5.5 (reading decompiled code is judgement work), pups Sonnet 5.5;
-- `worktree.bgIsolation`: research packs need it set to `none`, as in the fetch skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`. On yes, put that yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop as in Finish of the alpha skill. If the user says no or that edit is denied, do not start the packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it.
+- the models: packs Opus 5.5 (reading decompiled code is judgement work), pups Sonnet 5.5.
 
 Name a topic slug (for example `vendor-sync-v3`). Reports go to `docs/reverse/<topic>/` in the user's project.
 
@@ -38,10 +37,10 @@ Before starting, say in one line how heavy the hunt is (parts, pups, rebuild pac
 
 ## Phase 1: the report
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part has every field with a source, every claim rests on REA evidence or a file, open questions are named; with a rebuild: every rebuild pack passes `verify`.
-2. Per part, register the pack right before you start it: `add_pack({ name: <part>, kind: 'research', cwd: <project root>, fields, report: 'docs/reverse/<topic>/<part>.md', model })`. Names are letters, digits, `_` and `-`.
+1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part has every field with a source, every claim rests on REA evidence or a file, open questions are named; with a rebuild: every rebuild pack passes `verify`. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+2. Per part, register the pack right before you start it: `add_pack({ name: <part>, kind: 'research', cwd: <report worktree>, fields, report: 'docs/reverse/<topic>/<part>.md', model })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/dig-brief.md` to `briefs/<part>.md` in the run folder. Its FIRST line must be exactly `bloodhound pack <part> run <run-id>`. Never put the brief on the command line as typed text.
-4. Start the pack from the project root as in the fetch skill, with `--model <model>`.
+4. Start the pack in the report worktree as in the fetch skill, with `--model <model>`.
 
 If a pack asks "no REA tools in this session", REA did not reach the background session: stop that pack (`claude stop <session>`), tell the user to check that the `rea` MCP server is configured for all sessions (user scope, not only this one), and start no more packs until it is fixed.
 
@@ -65,4 +64,4 @@ Add the rebuild (packs, commits, `verify` result) to `overview.md`, then follow 
 
 ## Handover
 
-As in the fetch skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it from the project root with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished parts.
+As in the fetch skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it in its registered `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished parts.

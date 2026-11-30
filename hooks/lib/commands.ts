@@ -71,9 +71,12 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
   const cleanup = [
     // Only a plain path and name are printed as commands (nothing a shell would expand or end the quotes with).
     ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => [`git worktree remove "${p.cwd}"`, `git branch -D bloodhound/${run}/${p.name}`]),
+    // Research and check packs share one worktree per hunt; git removes it without --force, but deletes ignored files in it silently.
+    ...[...new Set(packs.filter((p) => p.kind !== 'build' && p.cwd && SAFE_CWD.test(p.cwd)).map((p) => p.cwd!.replace(/[\\/]+$/, '')))]
+      .filter((c) => c.split(String.fromCharCode(92)).join('/').endsWith(`/.claude/worktrees/reports-${run}`))
+      .map((c) => `move every report out of "${c}" into the project first, also unapproved or git-ignored ones (git deletes ignored files silently; overwrite nothing), then: git worktree remove "${c}"`),
     ...packs.flatMap((p) => [...(p.oldSessions ?? []), ...(p.sessionId ? [p.sessionId] : [])].map((s) => `session ${s} (${p.name})`)),
     'check git worktree list for worktrees claude --bg made',
-    'if you changed worktree.bgIsolation: edit only that key in .claude/settings.local.json back to its old value (none before: take the key out); never delete the file',
   ]
   return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n'), stopped: true }
 }

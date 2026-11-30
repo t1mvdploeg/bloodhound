@@ -1,6 +1,6 @@
 # Lessons from earlier supervised rounds
 
-- Ask about `worktree.bgIsolation` at every hunt, not once.
+- Never change a Claude Code setting for a hunt. Packs start inside a git worktree, so background isolation leaves them alone.
 - Start packs in a trusted folder, or they stall on a trust prompt.
 - Measure the test baseline first; "green" is often "no new red tests".
 - Rerun a red test once before calling it red.

@@ -112,7 +112,16 @@ test('stop lists cleanup', async () => {
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null, oldSessions: ['so'] } } })
   const lines = (await stop(s.$)).text.split('\n')
   expect(lines[0]).toBe('Hunt r1 ended. 3 packs released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made', 'if you changed worktree.bgIsolation: edit only that key in .claude/settings.local.json back to its old value (none before: take the key out); never delete the file'])
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made'])
+})
+
+test('stop lists the shared report worktree once, and only this hunt\'s own', async () => {
+  const wt = '/w/.claude/worktrees/reports-r1'
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: {
+    a: { kind: 'check', cwd: wt }, b: { kind: 'research', cwd: `${wt}/` }, win: { kind: 'check', cwd: 'C:\\w\\.claude\\worktrees\\reports-r1' },
+    other: { kind: 'check', cwd: '/w/.claude/worktrees/reports-r2' }, root: { kind: 'check', cwd: '/w' }, odd: { kind: 'research', cwd: '/$(x)/.claude/worktrees/reports-r1' } } })
+  const lines = (await stop(s.$)).text.split('\n').filter((l) => l.includes('reports-'))
+  expect(lines).toEqual([wt, 'C:\\w\\.claude\\worktrees\\reports-r1'].map((w) => `move every report out of "${w}" into the project first, also unapproved or git-ignored ones (git deletes ignored files silently; overwrite nothing), then: git worktree remove "${w}"`))
 })
 
 test('stop: no cleanup line for a cwd a shell would expand', async () => {
