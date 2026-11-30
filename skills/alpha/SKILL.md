@@ -21,7 +21,7 @@ If `start_run` and the other run tools are not in your tool list, load them with
 
 1. If `current` already has a hunt, refuse a new goal and offer `resume <run-id>` or the `stop_run` tool. If the argument is a path to an existing file, read it as the goal and its context.
 2. Intake with `AskUserQuestion`: a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Always ask:
-   - whether `worktree.bgIsolation` may be `none` for this hunt. With isolation on, `claude --bg` puts a pack in a worktree of its own, which clashes with the worktrees you create. On yes, set it to `none` in the project's `.claude/settings.local.json` and restore it at stop. On no, start no build packs;
+   - whether `worktree.bgIsolation` may be `none` for this hunt. With isolation on, `claude --bg` puts a pack in a worktree of its own, which clashes with the worktrees you create. On yes, set it to `none` in the project's `.claude/settings.local.json`, put the user's yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop (see Finish). On no, or if that edit is denied, start no build packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it;
    - whether a pack that depends on another may start by itself once that dependency is approved;
    - whether two review pups may run at each sign-off (costs tokens, catches the most);
    - whether the user is away (then you keep `report.md`, see Finish);
@@ -77,6 +77,8 @@ Briefs tell packs: per fix only that fix's tests, the full suite only at `done`,
 When all packs are approved, give the user one summary (PushNotification too): what was built, what was decided, which branches are ready. Merge to main only after the user agrees. Never push. Merge the pinned commit of each approved pack (`pinned` in `pack/<name>.json`, or `commit` in `verdicts/<name>.json`), not the branch head: check that `git rev-parse <branch>` equals it; otherwise merge the pinned commit, or ask the pack for a new sign-off.
 
 Then call `stop_run`. Its result lists what to clean up (worktrees, branches, background sessions, the `bgIsolation` setting). Once the user has agreed to the merge, remove the worktrees and branches that were merged. Ask the user first for anything that was not merged. Then tell the user what stayed and why.
+
+Restore `bgIsolation` by editing only that key back to the old value from `decisions` in `run.json`; take the key out if it was not set, even if that leaves `{}`. Never delete the file: it may hold other settings. If the edit is denied, do not try another way: tell the user which key to change.
 
 Also update the project's handoff, and list which `.md` files were updated and which were not. Give the state in five lines: branch, equal to GitHub, uncommitted, local-only branches, what waits for the user. Still never push. Write a ready prompt for a follow-up session to `followup.md` in the run folder, with no choices the user did not make.
 

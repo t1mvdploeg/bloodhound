@@ -28,7 +28,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the scope, as above (state the exact command or file list);
 - the angles: bugs, security, performance, test coverage, dead code. All five by default; one pack per angle;
 - the models: finders and confirmers Opus 5.5 (a finder is a pack, a confirmer is a pup);
-- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: check packs need it set to `none`, because with isolation on `claude --bg` puts the pack in its own git worktree and the report lands there, not in the project. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`. On yes, put that yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop as in Finish of the alpha skill. If the user says no or that edit is denied, do not start the packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it.
 
 Name a topic slug (for example `feat-login-2026-11`). Reports go to `docs/audit/<topic>/` in the user's project.
 

@@ -99,8 +99,8 @@ bloodhound-desk asks for a stop by writing `~/.claude/bloodhound/stop-request.js
 
 ## Cost and usage fields
 
-- `alpha.json` `cost`: `{ usd, before, session }`. `usd` is the running total of the session named by `session`. After a handover the first tick of the new session adds the old `usd` to `before`; the cost of an alpha is `before + usd`. A cost without `session` (a 0.6.0 file) is taken over as it is, without adding.
-- The totals are not exact: cost after the old session's last tick (and its final turn) is not counted at a handover, and a pack still running 0.6.0 that hands over to a 0.7.0 session loses the 0.6.0 session's last `usd`.
+- `alpha.json` `cost`: `{ usd, before, session }`. `usd` is the running total of the session named by `session`. After a handover the first tick of the new session (or its stop, if that comes first) adds the old `usd` to `before`; the cost of an alpha is `before + usd`. A stop by the alpha saves its latest reading; without a reading, or when another session stops the hunt, the last known cost stays. A cost without `session` (a 0.6.0 file) is taken over as it is, without adding.
+- The totals are not exact: cost after the old session's last tick (and its final turn) is not counted at a handover, an alpha's turns after the stop (the cleanup) are not counted, and a pack still running 0.6.0 that hands over to a 0.7.0 session loses the 0.6.0 session's last `usd`.
 - `pack/<name>.json` `cost` has the same `before` and `session` next to `usd`, `pups`, `running` and `models`. The cost of a pack is `before + usd`; the pane shows that figure per pack and in `spent`.
 - `alpha.json` `usage` also has `at` (moves only when the numbers change), `fiveResetsAt` and `weekResetsAt`.
 - The cost of a hunt is the packs plus the alpha. The pane shows `cost  $X total (alpha $Y)` under `HUNT`, or `$X total` while the alpha's cost is unknown, shortened with `…` in a narrow pane.

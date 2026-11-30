@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { alphaAlive, summaryLine } from './rules'
+import { alphaAlive, rollCost, summaryLine } from './rules'
 import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, setCurrentRun, writeAlpha } from './runs'
 import { getRole, setRole } from './role'
 import { claim, esc, liveOwner, onDone, packActivate, tell } from './pack'
@@ -54,9 +54,11 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
   const run = mine ? r.run : cur && !alphaAlive((await readAlpha($, cur).catch(() => null))?.heartbeat ?? null, await $.clock.now(), limitsFor(await readRun($, cur))) ? cur : null
   if (!run) return { text: 'Only the alpha can stop the hunt.', stopped: false }
   const packs = await listPacks($, run)
+  // The cost since the alpha's last tick (after a handover maybe its only reading); without a reading the last known cost stays.
+  const usd = mine ? (await Promise.resolve().then(() => $.session.usage()).catch(() => null))?.cost?.usd ?? null : null
   const a = await readAlpha($, run)
   // An old heartbeat makes every pack see a dead alpha, so its stop gate lets go at once.
-  if (a) await writeAlpha($, run, { ...a, heartbeat: new Date(0).toISOString() })
+  if (a) await writeAlpha($, run, { ...a, heartbeat: new Date(0).toISOString(), ...(usd === null ? {} : { cost: rollCost(a.cost, usd, a.sessionName) }) })
   // Re-read: another session may have started a new run since.
   if ((await currentRun($)) === run) await setCurrentRun($, null)
   for (const p of packs.filter((p) => p.sessionId))
@@ -71,7 +73,7 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
     ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => [`git worktree remove "${p.cwd}"`, `git branch -D bloodhound/${run}/${p.name}`]),
     ...packs.flatMap((p) => [...(p.oldSessions ?? []), ...(p.sessionId ? [p.sessionId] : [])].map((s) => `session ${s} (${p.name})`)),
     'check git worktree list for worktrees claude --bg made',
-    'restore worktree.bgIsolation if you changed it',
+    'if you changed worktree.bgIsolation: edit only that key in .claude/settings.local.json back to its old value (none before: take the key out); never delete the file',
   ]
   return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n'), stopped: true }
 }

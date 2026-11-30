@@ -28,7 +28,7 @@ Use `AskUserQuestion`, a few questions at a time, each with a few options and yo
 - the fields per part: `what` (what it does), `where` (function, address, file or endpoint), `evidence` (the REA result it rests on), `confidence`, `openQuestions`; change them if the user wants something else;
 - `auto` or not, unless it was the last word;
 - the models: packs Opus 5.5 (reading decompiled code is judgement work), pups Sonnet 5.5;
-- `worktree.bgIsolation`: research packs need it set to `none`, as in the fetch skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`, and restore it at stop. If the user says no, do not start the packs.
+- `worktree.bgIsolation`: research packs need it set to `none`, as in the fetch skill. Ask whether you may set it for this hunt in the project's `.claude/settings.local.json`. On yes, put that yes and the old value (or "not set") in the `decisions` of `start_run`, and restore it at stop as in Finish of the alpha skill. If the user says no or that edit is denied, do not start the packs. After a denial do not try another way: tell the user which key to set, and wait until they have set it.
 
 Name a topic slug (for example `vendor-sync-v3`). Reports go to `docs/reverse/<topic>/` in the user's project.
 

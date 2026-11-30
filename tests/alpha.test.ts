@@ -898,6 +898,17 @@ test('tick: after the stop there is no second tick (the role is none)', async ()
   expect(s.submits).toHaveLength(1)
 })
 
+test('tick: a stop request on the first tick after a handover still counts the new session', async () => {
+  const s = setup({
+    files: { [`${DIR}/run.json`]: JSON.stringify({ id: 'r1', goal: 'g', createdAt: new Date(NOW - 3_600_000).toISOString() }), [REQ]: req() },
+    alpha: { cost: { usd: 2, before: 1, session: 'sess-old' } },
+    usage: { ...rate(10), cost: { usd: 0.45 } },
+  })
+  await tick(s.$)
+  expect(log(s)).toContain('run stopped (asked from bloodhound-desk)')
+  expect(s.alpha().cost).toEqual({ usd: 0.45, before: 3, session: 'sess-new' })
+})
+
 test('onResume, then tick of the new session: the old cost goes to before', async () => {
   const s = setup({ role: false, alpha: { sessionName: 'sess-old', heartbeat: new Date(0).toISOString(), cost: { usd: 2, before: 1, session: 'sess-old' } }, usage: { ...rate(10), cost: { usd: 0.1 } } })
   s.files[`${ROOT}/runs/r1/run.json`] = JSON.stringify({ id: 'r1', goal: 'g', createdAt: new Date(NOW - 3_600_000).toISOString() })

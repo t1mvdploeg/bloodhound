@@ -112,7 +112,7 @@ test('stop lists cleanup', async () => {
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null, oldSessions: ['so'] } } })
   const lines = (await stop(s.$)).text.split('\n')
   expect(lines[0]).toBe('Hunt r1 ended. 3 packs released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made', 'restore worktree.bgIsolation if you changed it'])
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made', 'if you changed worktree.bgIsolation: edit only that key in .claude/settings.local.json back to its old value (none before: take the key out); never delete the file'])
 })
 
 test('stop: no cleanup line for a cwd a shell would expand', async () => {
@@ -179,4 +179,27 @@ test('stop with a note writes one log line with the note', async () => {
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null } })
   await stop(s.$, 'asked from bloodhound-desk')
   expect(s.files[`${DIR}/log.md`]).toBe(`${new Date(NOW).toISOString()} run stopped (asked from bloodhound-desk)\n`)
+})
+
+const stopCost = async (usage: () => Promise<any>, alphaName = 'sid-me') => {
+  const s = setup({ alphaName, role: alphaName === 'sid-me' ? { role: 'alpha', run: 'r1', name: null } : undefined })
+  const a = JSON.parse(s.files[`${DIR}/alpha.json`] as string)
+  s.files[`${DIR}/alpha.json`] = JSON.stringify({ ...a, heartbeat: new Date(alphaName === 'sid-me' ? NOW : NOW - 600_000).toISOString(), cost: { usd: 1, before: 2, session: alphaName } })
+  s.$.session.usage = usage
+  expect((await stop(s.$)).stopped).toBe(true)
+  return JSON.parse(s.files[`${DIR}/alpha.json`] as string).cost
+}
+
+test("stop saves the alpha's cost since its last tick", async () => {
+  expect(await stopCost(async () => ({ cost: { usd: 1.5 } }))).toEqual({ usd: 1.5, before: 2, session: 'sid-me' })
+})
+
+test('stop without a cost reading keeps the last known cost', async () => {
+  const last = { usd: 1, before: 2, session: 'sid-me' }
+  expect(await stopCost(async () => ({ rateLimits: [] }))).toEqual(last)
+  expect(await stopCost(async () => { throw new Error('no usage') })).toEqual(last)
+})
+
+test('stop by another session (the alpha is gone) does not add its own cost', async () => {
+  expect(await stopCost(async () => ({ cost: { usd: 9 } }), 'alpha-1')).toEqual({ usd: 1, before: 2, session: 'alpha-1' })
 })
