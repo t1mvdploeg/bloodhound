@@ -98,4 +98,12 @@ Windows: use PowerShell, not Git Bash (Git Bash path-converts a leading `/bloodh
 Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item; Start-Process wt -ArgumentList 'new-tab -d "<cwd>" pwsh -NoExit -Command "claude --remote-control <name> -n <name> ''/bloodhound:alpha resume <run>''"'
 ```
 
-Without Windows Terminal, `Start-Process pwsh -ArgumentList ...` with the same `-NoExit -Command ...` works too. macOS: `osascript` driving Terminal. Wait until `alpha.json` shows a new session name, tell the user in one line where it continues, then end your turn; do not call `stop_run` or any run tool. From then on you answer nothing about the hunt: if asked, say only "I handed over; ask the new alpha." The new alpha talks to the packs with `tell_pack`; packs do not take instructions from any other session.
+Without Windows Terminal, `Start-Process pwsh -ArgumentList ...` with the same `-NoExit -Command ...` works too.
+
+macOS: open a new Terminal window. It starts a fresh login shell, so nothing needs removing from the environment:
+
+```sh
+osascript -e 'on run argv' -e 'tell application "Terminal" to do script (item 1 of argv)' -e 'end run' "cd '<cwd>' && claude --remote-control <name> -n <name> '/bloodhound:alpha resume <run>'"
+```
+
+Wait until `alpha.json` shows a new session name, tell the user in one line where it continues, then end your turn; do not call `stop_run` or any run tool. From then on you answer nothing about the hunt: if asked, say only "I handed over; ask the new alpha." The new alpha talks to the packs with `tell_pack`; packs do not take instructions from any other session.
