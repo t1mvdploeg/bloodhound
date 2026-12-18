@@ -40,7 +40,7 @@ Before starting, say in one line how heavy the hunt is (parts, pups, rebuild pac
 1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part has every field with a source, every claim rests on REA evidence or a file, open questions are named; with a rebuild: every rebuild pack passes `verify`. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
 2. Per part, register the pack right before you start it: `add_pack({ name: <part>, kind: 'research', cwd: <report worktree>, fields, report: 'docs/reverse/<topic>/<part>.md', model })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/dig-brief.md` to `briefs/<part>.md` in the run folder. Its FIRST line must be exactly `bloodhound pack <part> run <run-id>`. Never put the brief on the command line as typed text.
-4. Start the pack in the report worktree as in the fetch skill, with `--model <model>`.
+4. Start the pack as in the fetch skill, with `start_pack({ pack, brief, model })`.
 
 If a pack asks "no REA tools in this session", REA did not reach the background session: stop that pack (`claude stop <session>`), tell the user to check that the `rea` MCP server is configured for all sessions (user scope, not only this one), and start no more packs until it is fixed.
 

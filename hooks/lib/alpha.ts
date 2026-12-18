@@ -11,6 +11,7 @@ import { stop } from './commands'
 import { BAD_COMMIT, esc, isFullHash } from './pack'
 import { worktreeHead } from './git'
 import { stopPorts, stopSession } from './sessions'
+import { onStartPack } from './start'
 
 type On = Parameters<Register>[0]
 // Loose on purpose (like pack.ts): the functions are tested with an in-memory `$`.
@@ -19,6 +20,7 @@ type Dollar = any
 export const START = 'mcp__bloodhound__start_run'
 export const RESUME = 'mcp__bloodhound__resume_run'
 export const ADD_PACK = 'mcp__bloodhound__add_pack'
+export const START_PACK = 'mcp__bloodhound__start_pack'
 export const VERDICT = 'mcp__bloodhound__verdict'
 export const TELL = 'mcp__bloodhound__tell_pack'
 const RESUME_GRACE_MS = 120_000
@@ -166,7 +168,11 @@ export async function tick($: Dollar): Promise<void> {
 
   if (act === 'no-new') {
     if (!n.noNew) { n.noNew = true; notices.push(`[bloodhound] usage at ${five}%: start no new packs.`) }
-  } else if (act === 'ok') n.noNew = false
+  } else if (act === 'ok') {
+    // After a reset nobody else tells the alpha it may start packs again (run 20261218-0605).
+    if (n.noNew) notices.push(`[bloodhound] usage back below ${l.noNewAt}%: you may start new packs again.`)
+    n.noNew = false
+  }
 
   if (needsHandover(ctx, l)) {
     if (!n.handover) { n.handover = true; notices.push(`[bloodhound] your context is at ${ctx}%. Write the handover and start a fresh alpha (see the alpha skill).`) }
@@ -272,6 +278,7 @@ export async function alphaStart($: Dollar): Promise<void> {
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
   await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: str, evidence: { type: 'string', enum: ['screens'] }, ports: { type: 'array', items: { type: 'integer' }, description: 'Dev-server ports this pack (and its pups) may use; on approval the mod stops what listens there.' } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
+  await $.tool.register({ name: 'start_pack', description: 'Start a registered pack: makes a build pack its worktree (from a commit, if given) and copies the project local settings, writes the brief to the run folder and starts claude --bg in the pack folder.', inputSchema: { type: 'object', properties: { pack: str, brief: { type: 'string', description: 'The whole brief.' }, from: { type: 'string', description: 'Full commit hash a new build worktree starts from (default: the project HEAD).' }, model: str }, required: ['pack', 'brief'] }, isDeferred })
   await $.tool.register({ name: 'tell_pack', description: 'Send a message to a pack session (answers, re-briefs, extra work). The text goes into the rules the pack sees as from the alpha, also after a handover.', inputSchema: { type: 'object', properties: { pack: str, text: str }, required: ['pack', 'text'] }, isDeferred })
   await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str, tests: { type: 'object', description: 'Your own run of the verify command of the pack, needed to approve a pack that has one.', properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
   if (await alphaRun($)) { startTimer($); guardedTick($) }
@@ -408,6 +415,19 @@ export async function onTellPack($: Dollar, e: any): Promise<{ result: string; d
   return { result: `Sent to ${p.name}.` }
 }
 
+export async function startPack($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
+  const run = await currentAlphaRun($)
+  if (typeof run !== 'string') return run
+  const l = limitsFor(await readRun($, run))
+  // A fresh session for a pack that handed over is no new pack: it may start below the pause, never during one.
+  const handover = (await readPack($, run, String(e.pack ?? '')).catch(() => null))?.status === 'handover'
+  const a = await readAlpha($, run)
+  const act = usageAction(a?.usage.fiveHour ?? null, a?.usage.week ?? null, l)
+  if (a?.paused || act === 'pause') return { deny: 'bloodhound: the hunt is paused at the usage limit: start no pack.' }
+  if (!handover && act !== 'ok') return { deny: `bloodhound: usage is at ${l.noNewAt}% or more: start no new packs.` }
+  return onStartPack($, run, e)
+}
+
 export const STOP = 'mcp__bloodhound__stop_run'
 
 export async function onStopRun($: Dollar): Promise<{ result: string }> {
@@ -421,6 +441,7 @@ export function registerAlpha(on: On): void {
   on('tool.call', { tool: START }, ($, e) => onStart($, e)).catch(() => ({ deny: 'bloodhound: start_run failed.' }))
   on('tool.call', { tool: RESUME }, ($, e) => onResume($, e)).catch(() => ({ deny: 'bloodhound: resume_run failed.' }))
   on('tool.call', { tool: ADD_PACK }, ($, e) => onAddPack($, e)).catch(() => ({ deny: 'bloodhound: add_pack failed.' }))
+  on('tool.call', { tool: START_PACK }, ($, e) => startPack($, e)).catch(() => ({ deny: 'bloodhound: start_pack failed; start the pack by hand (see the alpha skill).' }))
   on('tool.call', { tool: VERDICT }, ($, e) => onVerdict($, e)).catch(() => ({ deny: 'bloodhound: verdict failed.' }))
   on('tool.call', { tool: TELL }, ($, e) => onTellPack($, e)).catch(() => ({ deny: 'bloodhound: tell_pack failed.' }))
 }

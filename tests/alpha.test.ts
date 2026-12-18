@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { tick, onStart, onResume, onAddPack, onVerdict, onTellPack, alphaStart } from '../hooks/lib/alpha'
+import { tick, onStart, onResume, onAddPack, onVerdict, onTellPack, alphaStart, startPack } from '../hooks/lib/alpha'
 import { register } from '../hooks/register'
 import { newPack } from '../hooks/lib/runs'
 
@@ -576,8 +576,8 @@ test('alphaStart: the alpha tools sit behind ToolSearch, except in the alpha its
     await alphaStart($)
     return specs
   }
-  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, tell_pack: true, verdict: true })
-  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false])
+  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, verdict: true })
+  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false])
 })
 
 test('session.start: next runs even when the setup throws', async () => {
@@ -970,4 +970,25 @@ test('add_pack: a port given to another open pack is refused; an approved pack f
   const s = setup({ packs: { a: { status: 'working', ports: [5391] }, z: { status: 'approved', ports: [5400] } } })
   expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5390, 5391] })).deny).toBe('bloodhound: port 5391 is already given to pack a.')
   expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5400] })).result).toBe('Pack b registered.')
+})
+
+test('usage back below noNewAt after a no-new episode is told once (run 20261218-0605)', async () => {
+  const s = setup({ usage: rate(60), alpha: { notified: { noNew: true } } })
+  await tick(s.$)
+  await tick(s.$)
+  expect(s.submits).toEqual(['[bloodhound] usage back below 85%: you may start new packs again.'])
+  // without an episode before it, nothing is said
+  const q = setup({ usage: rate(60) })
+  await tick(q.$)
+  expect(q.submits).toEqual([])
+})
+
+test('start_pack: no new pack at noNewAt, but a handover restart may start', async () => {
+  const withCwd = (x: any) => { Object.assign(x.$.session, { cwd: async () => '/w' }); return x }
+  const s = withCwd(setup({ alpha: { usage: { fiveHour: 90, week: null, resetsAt: null } }, packs: { a: { status: 'planned', kind: 'build', cwd: '/w/.claude/worktrees/bh-a' }, h: { status: 'handover', kind: 'build', cwd: '/w/.claude/worktrees/bh-h' } } }))
+  expect((await startPack(s.$, { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: usage is at 85% or more: start no new packs.')
+  expect((await startPack(s.$, { pack: 'h', brief: 'b' })).deny).not.toContain('usage is at')
+  // during a pause nothing starts, a handover restart neither
+  const p = withCwd(setup({ alpha: { usage: { fiveHour: 96, week: null, resetsAt: null } }, packs: { h: { status: 'handover', kind: 'build', cwd: '/w/.claude/worktrees/bh-h' } } }))
+  expect((await startPack(p.$, { pack: 'h', brief: 'b' })).deny).toBe('bloodhound: the hunt is paused at the usage limit: start no pack.')
 })

@@ -461,7 +461,7 @@ export async function adoptWorktree($: Dollar): Promise<void> {
 
 // A session that claimed the pack and was stopped right after (started in the wrong folder) still looks alive for
 // aliveMs: `claude agents` tells whether it runs. When the CLI cannot tell, a fresh claim holds, as before.
-async function heldBy($: Dollar, p: PackFile, run: string): Promise<string | null> {
+export async function heldBy($: Dollar, p: PackFile, run: string): Promise<string | null> {
   if (!(await liveOwner($, p, run))) return null
   const live = await liveSessions($)
   return live && !live.has(p.sessionId!) ? null : p.sessionId
