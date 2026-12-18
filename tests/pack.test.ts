@@ -62,7 +62,7 @@ test('compose: a notified handover stays in the rules until the pack hands over'
 test('stop: blocks while working and counts', async () => {
   const s = setup()
   const r = await onStop(s.$, {}, async (e: any) => e)
-  expect(r.block).toBe(GATE_TEXT)
+  expect(r.block).toContain(GATE_TEXT)
   expect(s.pk().blocksInRow).toBe(1)
   expect(s.pk().progressSinceBlock).toBe(false)
 })
@@ -234,7 +234,7 @@ test('I1: progress and an alpha message reset the block count; stuck is reported
   expect(t.sent.length).toBe(1)
   await onSubmit(t.$, { text: 'go on', origin: { kind: 'peer' } }, pass)
   expect(t.pk()).toMatchObject({ status: 'working', blocksInRow: 0, totalBlocks: 0 })
-  expect((await onStop(t.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(t.$, {}, pass)).block).toContain(GATE_TEXT)
 })
 
 test('I2: 12 blocks release as stuck even with progress between them', async () => {
@@ -243,7 +243,7 @@ test('I2: 12 blocks release as stuck even with progress between them', async () 
   expect(s.pk().status).toBe('stuck')
   expect(s.sent[0]?.text).toBe('[bloodhound] p1 is stuck and needs a decision: the stop gate sent it back 12 times in total.')
   const ok = setup('pack', { totalBlocks: 11, progressSinceBlock: true })
-  expect((await onStop(ok.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(ok.$, {}, pass)).block).toContain(GATE_TEXT)
   expect(ok.pk().totalBlocks).toBe(12)
 })
 
@@ -419,7 +419,7 @@ test('checkpoint keeps the gate closed', async () => {
   expect(r.result).toBeTruthy()
   expect(s.sent.at(-1)?.text).toBe('[bloodhound] checkpoint from p1: part 1\nCommit: ' + SHA + '\nEvidence: E')
   expect(s.pk().status).toBe('working')
-  expect((await onStop(s.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(s.$, {}, pass)).block).toContain(GATE_TEXT)
   expect((await onCheckpoint(s.$, { piece: 'part 2', commit: 'abc1234', evidence: 'E' })).deny).toContain('full commit hash')
 })
 
@@ -542,7 +542,7 @@ test('pups status releases the gate', async () => {
   s.$.agent.list = async () => [AGENT('completed')]
   await tick(s.$)
   expect(s.pk().status).toBe('working')
-  expect((await onStop(s.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(s.$, {}, pass)).block).toContain(GATE_TEXT)
   // pups never overwrite review or waiting
   const r = setup('pack', { status: 'review' }, { agents: [AGENT('running')] })
   await tick(r.$)
@@ -591,7 +591,7 @@ test('stop releases while own agents run, live', async () => {
   expect((await onStop(rej.$, {}, pass)).block).toBeUndefined()
   expect(rej.pk().status).toBe('rejected')
   const none = setup('pack', {}, { agents: [AGENT('completed'), AGENT('idle')] })
-  expect((await onStop(none.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(none.$, {}, pass)).block).toContain(GATE_TEXT)
 })
 
 test('tick: pups also take over from stuck, never from rejected', async () => {
@@ -733,7 +733,7 @@ test('stop releases while background tasks or session crons are pending', async 
     expect(s.pk()).toMatchObject({ blocksInRow: 1, totalBlocks: 1 }) // released, but the block counts
   }
   const empty = setup()
-  expect((await onStop(empty.$, { background_tasks: [], session_crons: [] }, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(empty.$, { background_tasks: [], session_crons: [] }, pass)).block).toContain(GATE_TEXT)
 })
 
 test('stop: a pack idling behind a background task is released each time and still ends up stuck', async () => {
@@ -813,7 +813,7 @@ test('userStop ends with the next user message that is not stop', async () => {
   expect(s.pk().userStop).toBe(true)
   await onSubmit(s.$, { text: 'go on', origin: { kind: 'composer' } }, pass)
   expect(s.pk().userStop).toBe(false)
-  expect((await onStop(s.$, {}, pass)).block).toBe(GATE_TEXT)
+  expect((await onStop(s.$, {}, pass)).block).toContain(GATE_TEXT)
 })
 
 test('activating a planned pack restarts its silence clock', async () => {
@@ -1159,4 +1159,55 @@ test('pack tick in its own session keeps before', async () => {
   const s = setup('pack', { cost: { usd: 1, pups: 0, running: 0, models: [], before: 2, session: 'sid-p1' } }, { usage })
   await tick(s.$)
   expect(s.pk().cost).toMatchObject({ usd: 1.3, before: 2 })
+})
+
+test('ask_alpha after done keeps the sign-off, so the stop gate stays open (run 20261218-0605)', async () => {
+  const s = setup('pack', { status: 'review', signedCommit: SHA })
+  const r = await onAsk(s.$, { question: 'am I signed off?' })
+  expect(r.result).toContain('still signed off (status review)')
+  expect(s.pk()).toMatchObject({ status: 'review', question: 'am I signed off?' })
+  expect((await onStop(s.$, {}, pass)).block).toBeUndefined()
+  // a working pack still waits for its answer
+  const w = setup('pack', { status: 'working' })
+  await onAsk(w.$, { question: 'q' })
+  expect(w.pk().status).toBe('waiting')
+})
+
+test('the stop gate names the real pack status', async () => {
+  const s = setup('pack', { status: 'rejected' })
+  expect((await onStop(s.$, {}, pass)).block).toBe(`${GATE_TEXT} (Your pack status is rejected.)`)
+})
+
+test('adoptWorktree: a claim by a session that no longer runs is taken over; a running owner refuses, tells the alpha and the session', async () => {
+  const mk = (agents: string[] | null) => {
+    const s = setup('none', {}, { cwd: '/p/.claude/worktrees/bh-p1' })
+    s.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...newPack('p1'), kind: 'build', cwd: '/p/.claude/worktrees/bh-p1', sessionId: 'stray-1', updatedAt: new Date().toISOString() })
+    let role: any
+    Object.assign(s.$, {
+      state: { get: async () => ({ value: role }), set: async (_: any, v: any) => { role = v } },
+      process: { run: async () => (agents ? { exitCode: 0, stdout: JSON.stringify(agents.map((sessionId) => ({ sessionId }))), stderr: '' } : { exitCode: 1, stdout: '', stderr: 'no' }) },
+    })
+    return { ...s, role: () => role }
+  }
+  // the stray session was stopped right after it claimed the pack
+  const gone = mk(['alpha-1'])
+  await adoptWorktree(gone.$)
+  expect(gone.role()).toMatchObject({ role: 'pack', name: 'p1' })
+  expect(gone.pk().sessionId).toBe('sid-p1')
+  // the stray asked a question before it was stopped: the new session does not inherit it (live test 20261218-2202)
+  const asked = mk(['alpha-1'])
+  asked.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...JSON.parse(asked.files[`${DIR}/pack/p1.json`] as string), status: 'waiting', question: 'what is my brief?' })
+  await adoptWorktree(asked.$)
+  expect(asked.pk()).toMatchObject({ sessionId: 'sid-p1', status: 'working', question: null, oldSessions: ['stray-1'] })
+  // the owner still runs: no adoption, the alpha hears it, the session is told in its rules
+  const held = mk(['stray-1'])
+  await adoptWorktree(held.$)
+  expect(held.role()).toBeUndefined()
+  expect(held.sent[0]?.text).toContain('session stray-1 holds pack p1')
+  const r = await compose(held.$, {}, async () => ({ sections: [] }))
+  expect(r.sections[0].text).toContain('you are not the pack')
+  // the CLI cannot tell: a fresh claim holds, as before
+  const unknown = mk(null)
+  await adoptWorktree(unknown.$)
+  expect(unknown.role()).toBeUndefined()
 })

@@ -9,6 +9,8 @@ export interface PackFile { name: string; sessionId: string | null; branch: stri
   baseline: { command: string; summary: string; at: string } | null; pinned: string | null; rejections: number
   oldSessions?: string[] // sessions that handed this pack over; the stop cleanup lists them
   signedCommit?: string | null // the commit the pack gave to `done`
-  model?: string | null; verify?: string | null; evidence?: 'screens' | null; headAtStart?: string | null; pupsAtStart?: number
+  model?: string | null; verify?: string | null; evidence?: 'screens' | null
+  ports?: number[]; registeredAt?: string // the dev-server ports of the brief; an approval stops what started on them since
+  headAtStart?: string | null; pupsAtStart?: number
   cost?: { usd: number | null; pups: number; running: number; models: string[]; before?: number; session?: string | null }; notified?: { canStart?: boolean; howlAt?: string | null; handover?: boolean } }
 export interface Verdict { pack: string; approved: boolean; notes: string; commit: string | null; piece: string | null; at: string; round: number; rejections?: number; tests?: { commit: string; passed: boolean; summary: string } | null }

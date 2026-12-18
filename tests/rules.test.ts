@@ -30,17 +30,17 @@ test('isProgress', async () => {
 })
 
 test('stopDecision', async () => {
-  expect(stopDecision(pack(), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
+  expect(stopDecision(pack(), live)).toEqual({ kind: 'block', reason: expect.stringContaining(GATE_TEXT) })
   for (const status of ['waiting', 'review', 'approved'] as const)
     expect(stopDecision(pack({ status }), live)).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack({ status: 'handover' }), live)).toEqual({ kind: 'release', markStuck: false })
-  expect(stopDecision(pack({ status: 'pups' }), live)).toEqual({ kind: 'block', reason: GATE_TEXT }) // running pups are checked live in onStop
-  expect(stopDecision(pack({ status: 'planned' }), live)).toEqual({ kind: 'block', reason: GATE_TEXT }) // like working
+  expect(stopDecision(pack({ status: 'pups' }), live)).toEqual({ kind: 'block', reason: expect.stringContaining(GATE_TEXT) }) // running pups are checked live in onStop
+  expect(stopDecision(pack({ status: 'planned' }), live)).toEqual({ kind: 'block', reason: expect.stringContaining(GATE_TEXT) }) // like working
   expect(stopDecision(pack(), { ...live, paused: true })).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack(), { ...live, alphaAlive: false })).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack({ userStop: true }), live)).toEqual({ kind: 'release', markStuck: false })
   expect(stopDecision(pack({ blocksInRow: 3, progressSinceBlock: false }), live)).toEqual({ kind: 'release', markStuck: true })
-  expect(stopDecision(pack({ blocksInRow: 3, progressSinceBlock: true }), live)).toEqual({ kind: 'block', reason: GATE_TEXT })
+  expect(stopDecision(pack({ blocksInRow: 3, progressSinceBlock: true }), live)).toEqual({ kind: 'block', reason: expect.stringContaining(GATE_TEXT) })
 })
 
 test('needsHandover', async () => {

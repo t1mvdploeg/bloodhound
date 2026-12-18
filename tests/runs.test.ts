@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { appendLog, LOG_MAX, readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
+import { appendLog, LOG_MAX, modifyJson, readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
 import { getRole, setRole } from '../hooks/lib/role'
 import { LIMITS } from '../hooks/lib/types'
 
@@ -181,4 +181,36 @@ test('appendLog writes nothing when stat and read fail but the file exists', asy
   await appendLog($, 'r1', 'new')
   expect(files[L]).toBe('old\n')
   expect(writes).toEqual([])
+})
+
+test('writeJson: a write that another writer cut short is written again', async () => {
+  const { $, files, writes } = fake()
+  const write = $.fs.write
+  let cut = 2 // the first write of each file loses its closing brace (run 20261218-0605)
+  $.fs.write = async (p: string, t: string) => { await write(p, cut-- > 0 ? t.slice(0, -1) : t) }
+  await writeJson($, '/x.json', { a: 1 })
+  expect(JSON.parse(files['/x.json'] as string)).toEqual({ a: 1 })
+  expect(JSON.parse(files['/x.json.tmp'] as string)).toEqual({ a: 1 })
+  expect(writes.length).toBe(4)
+})
+
+test('modifyJson: two changes at once both land', async () => {
+  const { $, files } = fake({ '/p.json': '{"status":"working","n":0}' })
+  // a slow reader (a tick on a busy machine) and a fast one (done) start together
+  const read = $.fs.read
+  $.fs.read = async (p: string) => { for (let i = 0; i < 5; i++) await Promise.resolve(); return read(p) }
+  await Promise.all([
+    modifyJson<any>($, '/p.json', (v) => ({ ...v, n: v.n + 1 })),
+    modifyJson<any>($, '/p.json', (v) => ({ ...v, status: 'review' })),
+  ])
+  expect(JSON.parse(files['/p.json'] as string)).toEqual({ status: 'review', n: 1 })
+})
+
+test('writeJson: a valid read-back that differs (a newer write of another process) is left alone', async () => {
+  const { $, files, writes } = fake()
+  const write = $.fs.write
+  $.fs.write = async (p: string, t: string) => { await write(p, t); if (p === '/x.json') files[p] = '{"a":2}' }
+  await writeJson($, '/x.json', { a: 1 })
+  expect(files['/x.json']).toBe('{"a":2}')
+  expect(writes).toEqual(['/x.json.tmp', '/x.json'])
 })

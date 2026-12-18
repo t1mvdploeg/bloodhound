@@ -26,7 +26,7 @@ export function stopDecision(p: PackFile, ctx: { alphaAlive: boolean; paused: bo
   // The total cap ignores progress: a pack that answers every block with a command must still end up stuck.
   if ((p.totalBlocks ?? 0) >= l.maxTotalBlocks) return { kind: 'release', markStuck: true }
   if (p.blocksInRow >= l.maxBlocks && !p.progressSinceBlock) return { kind: 'release', markStuck: true }
-  return { kind: 'block', reason: GATE_TEXT }
+  return { kind: 'block', reason: `${GATE_TEXT} (Your pack status is ${p.status}.)` }
 }
 
 export const needsHandover = (contextPct: number | null, l: Limits = LIMITS): boolean =>

@@ -8,7 +8,7 @@ For people who read the code or debug a hunt. The README covers what you type; t
 | --- | --- | --- |
 | alpha tool | `start_run({ goal, mandate, criteria, decisions, limits? })` | Create a hunt and become its alpha |
 | alpha tool | `resume_run({ id })`, `stop_run()` | Take over or end a hunt |
-| alpha tool | `add_pack({ name, kind, cwd, dependsOn?, fields?, report?, model?, verify?, evidence? })` | Register a pack before it starts. `model`: the model the pack runs on (shown in the pane). `verify`: the exact test command; the pack must run it and the alpha reruns it. `evidence: 'screens'`: the pack must hand in screenshots. Kind `check`: see Check packs |
+| alpha tool | `add_pack({ name, kind, cwd, dependsOn?, fields?, report?, model?, verify?, evidence?, ports? })` | Register a pack before it starts. `model`: the model the pack runs on (shown in the pane). `ports`: its dev-server ports, stopped on approval (Windows). `verify`: the exact test command; the pack must run it and the alpha reruns it. `evidence: 'screens'`: the pack must hand in screenshots. Kind `check`: see Check packs |
 | alpha tool | `tell_pack({ pack, text })` | Message a pack (answers, re-briefs, extra work). The text is stored in the pack file and shown in the pack's rules as `Last message from the alpha:` (a peer message could be forged); it stays valid after a handover |
 | alpha tool | `verdict({ pack, approved, notes, commit?, piece?, tests? })` | Approve or reject (with `piece`: a checkpoint). `tests: { commit, passed, summary }` is the alpha's own run of the pack's `verify` command on the pinned commit; approving a pack with `verify` is refused without it. A whole approval of a build pack needs `commit`: the full hash, equal to the commit the pack signed off with, or it is refused. It also checks the pack's worktree HEAD (read from the `.git` files): if it is not that commit, or cannot be read, the approval is refused |
 | pack tool | `ask_alpha({ question })` | Ask the alpha a question |
@@ -52,7 +52,7 @@ For people who read the code or debug a hunt. The README covers what you type; t
 
 **Handover.** At 40% context a pack writes a handover note and the alpha starts a fresh pack from it. The alpha hands over itself with `/bloodhound:alpha resume <run-id>`. From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
 
-**Finish.** When every pack is approved you get one summary. Merging waits for your yes; bloodhound never pushes. `stop_run` lists what to clean up (worktrees, branches, sessions) and the alpha reports what stayed. If you are away it keeps `report.md` (decisions made without you, open questions). The panes show each pack's status, cost and pups.
+**Finish.** When every pack is approved you get one summary. Merging waits for your yes; bloodhound never pushes. An approved pack's background session is stopped at once (`claude stop`), and on Windows also a dev server on the pack's `ports` that started after the pack was registered (a server that was already there is kept), so finished packs do not keep running. `stop_run` stops the rest and lists what to clean up (worktrees, the real branch names, sessions that would not stop) and the alpha reports what stayed. If you are away it keeps `report.md` (decisions made without you, open questions). The panes show each pack's status, cost and pups.
 
 **Profile.** `/bloodhound:scent [weeks]` (default 8) writes a local profile of how you decide, so the alpha answers as you would. You see it first. It starts no hunt.
 

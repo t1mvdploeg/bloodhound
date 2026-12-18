@@ -4,6 +4,8 @@ import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks
 import { getRole, setRole } from './role'
 import { claim, esc, liveOwner, onDone, packActivate, tell } from './pack'
 import { closePanes, openPanes, statusWord } from './panes'
+import { worktreeBranch } from './git'
+import { stopSession } from './sessions'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -67,15 +69,31 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
   await setRole($, { role: ['pack', 'retired'].includes(r.role) ? 'retired' : 'none', run: null, name: null })
   await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} run stopped${note ? ` (${note})` : ''}`).catch(() => {})
   await closePanes($)
+  // Background sessions keep running (and keep their MCP servers and dev servers) until stopped: stop them here.
+  // The daemon brings a killed one back with --resume; `claude stop` does not. Only what could not be stopped is listed.
+  // Never this session: a pack that stops a run whose alpha is gone would end its own call.
+  const self = await $.session.id()
+  const left: string[] = []
+  for (const p of packs) for (const s of new Set([...(p.oldSessions ?? []), ...(p.sessionId ? [p.sessionId] : [])]))
+    if (s === self || !(await stopSession($, s).catch(() => false))) left.push(`session ${s} (${p.name})${/^[0-9a-f]{8}/i.test(s) && s !== self ? `: claude stop ${s.slice(0, 8)}` : ''}`)
+  // The branch is read from the worktree: the alpha may have named it differently from bloodhound/<run>/<name>.
+  const branches = new Map<string, string | null>()
+  for (const p of packs) if (p.kind === 'build' && p.cwd) branches.set(p.name, await worktreeBranch($, p.cwd).catch(() => null))
+  const SAFE_REF = /^[A-Za-z0-9_./-]+$/
   // The register knows what was made; the alpha does the removing, so nothing is deleted unasked.
   const cleanup = [
     // Only a plain path and name are printed as commands (nothing a shell would expand or end the quotes with).
-    ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => [`git worktree remove "${p.cwd}"`, `git branch -D bloodhound/${run}/${p.name}`]),
+    ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => {
+      const b = branches.get(p.name)
+      // Only a bloodhound branch is force-deleted: a worktree on a branch of the user's own is never named for -D.
+      return [`git worktree remove "${p.cwd}"`, b && b.startsWith('bloodhound/') && SAFE_REF.test(b) && !b.includes('..') ? `git branch -D ${b}`
+        : b ? `${p.name} is on branch ${SAFE_REF.test(b) && !b.includes('..') ? b : '(unusual name)'}, not a bloodhound branch: ask the user before deleting it` : `git branch --list "bloodhound/*" (the branch of ${p.name} could not be read)`]
+    }),
     // Research and check packs share one worktree per hunt; git removes it without --force, but deletes ignored files in it silently.
     ...[...new Set(packs.filter((p) => p.kind !== 'build' && p.cwd && SAFE_CWD.test(p.cwd)).map((p) => p.cwd!.replace(/[\\/]+$/, '')))]
       .filter((c) => c.split(String.fromCharCode(92)).join('/').endsWith(`/.claude/worktrees/reports-${run}`))
       .map((c) => `move every report out of "${c}" into the project first, also unapproved or git-ignored ones (git deletes ignored files silently; overwrite nothing), then: git worktree remove "${c}"`),
-    ...packs.flatMap((p) => [...(p.oldSessions ?? []), ...(p.sessionId ? [p.sessionId] : [])].map((s) => `session ${s} (${p.name})`)),
+    ...left,
     'check git worktree list for worktrees claude --bg made',
   ]
   return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n'), stopped: true }

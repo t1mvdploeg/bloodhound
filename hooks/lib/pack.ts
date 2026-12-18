@@ -1,12 +1,13 @@
 import type { Register } from 'claude-code'
 import type { PackFile } from './types'
 import { alphaAlive, isProgress, rollCost, stopDecision, usageAction } from './rules'
-import { appendLog, currentRun, limitsFor, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, writePack } from './runs'
+import { appendLog, currentRun, limitsFor, modifyJson, modifyPack, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, safeId, writePack } from './runs'
 import { getRole, setRole } from './role'
 import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
+import { liveSessions } from './sessions'
 import { findingGaps, findingsPath, goodBelow, IMAGE, insideDir } from './check'
 
 type On = Parameters<Register>[0]
@@ -36,14 +37,26 @@ export async function me($: Dollar): Promise<Me | null> {
 }
 
 // The own session id goes into the pack file before the role is set, or me() would drop this session.
+// A pack taken over from another session does not inherit its open question: `waiting` would open the stop gate
+// for the new session before it did anything (live test 20261218-2202).
+// The session it replaces goes to oldSessions, so stop_run also stops a stray that still runs.
 export async function claim($: Dollar, run: string, p: PackFile): Promise<void> {
-  await writePack($, run, { ...p, sessionId: await $.session.id(), updatedAt: new Date().toISOString() })
+  const sid = await $.session.id()
+  const write = (x: PackFile): PackFile => {
+    const other = !!x.sessionId && x.sessionId !== sid
+    return { ...x, sessionId: sid, updatedAt: new Date().toISOString(),
+      ...(other ? { oldSessions: [...new Set([...(x.oldSessions ?? []), x.sessionId!])] } : {}),
+      ...(other && x.status === 'waiting' ? { status: 'working' as const, question: null } : {}) }
+  }
+  // A pack file that is not there yet (bloodhound-join) is written as given.
+  if (await readPack($, run, p.name)) await modifyPack($, run, p.name, (x) => write({ ...p, ...x, cwd: x.cwd ?? p.cwd }))
+  else await writePack($, run, write(p))
   await setRole($, { role: 'pack', run, name: p.name })
 }
 
+// Locked: a tick that read the file before a `done` must not write the old status back over it (run 20261218-0605).
 async function update($: Dollar, m: Me, patch: (p: PackFile) => Partial<PackFile>): Promise<void> {
-  const p = await readPack($, m.run, m.name)
-  if (p) await writePack($, m.run, { ...p, ...patch(p), updatedAt: new Date().toISOString() })
+  await modifyJson<PackFile>($, `${await runDir($, m.run)}/pack/${safeId(m.name, 'pack name')}.json`, (p) => p && { ...p, ...patch(p), updatedAt: new Date().toISOString() })
 }
 
 // Pack or user text must never carry the mod's prefix: normalise line breaks and defuse every occurrence.
@@ -69,6 +82,7 @@ export async function tell($: Dollar, m: Me, text: string): Promise<void> {
 export async function compose($: Dollar, e: any, next: any) {
   const r = await next(e)
   const m = await me($)
+  if (!m && refused && (await getRole($)).role === 'none') return { ...r, sections: [...r.sections, { id: 'bloodhound:pack-rules', text: `This folder belongs to bloodhound pack ${refused.name}, but session ${refused.owner} holds that pack, so you are not the pack. Change nothing, tell the user this, and stop. The alpha has been told.`, scope: 'session' }] }
   if (!m) return r
   const p = await readPack($, m.run, m.name)
   const paused = p?.status === 'paused' || !!(await readAlpha($, m.run))?.paused
@@ -141,10 +155,13 @@ export async function onAsk($: Dollar, e: any) {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
   const question = String(e.question ?? '')
-  await update($, m, () => ({ status: 'waiting', question }))
+  // A question after done keeps the sign-off: going back to waiting would close the stop gate on a pack that is finished.
+  let signed: string | null = null
+  await update($, m, (p) => { signed = ['review', 'approved'].includes(p.status) ? p.status : null; return signed ? { question } : { status: 'waiting', question } })
+  const keep = !!signed
   await logEvent($, m, 'asked the alpha')
   await tell($, m, `[bloodhound] question from ${m.name}: ${esc(question)}`)
-  return { result: 'Sent to the alpha. Stop here; the answer will wake you.' }
+  return { result: keep ? `Sent to the alpha. You are still signed off (status ${signed}). Stop here; the answer will wake you.` : 'Sent to the alpha. Stop here; the answer will wake you.' }
 }
 
 // A research pack is done only when its sources file covers every field of every item. The user's bloodhound-done comes through here too.
@@ -431,14 +448,31 @@ const WORKTREE = /[\\/]\.claude[\\/]worktrees[\\/]bh-([A-Za-z0-9_-]{1,40})[\\/]?
 export async function adoptWorktree($: Dollar): Promise<void> {
   firstPrompt = true
   briefPending = false
+  refused = null
   if ((await getRole($)).role !== 'none') return
   const name = WORKTREE.exec(String(await $.session.cwd()))?.[1]
   const run = name ? await currentRun($) : null
   if (!name || !run) return
   const p = await readPack($, run, name)
-  if (p?.kind !== 'build' || (await liveOwner($, p, run))) return
+  if (p?.kind !== 'build' || (await refuse($, run, p))) return
   await claim($, run, p)
   briefPending = true // a re-brief in a fresh session has no handover either: the first prompt is the brief, whoever typed it
+}
+
+// A session that claimed the pack and was stopped right after (started in the wrong folder) still looks alive for
+// aliveMs: `claude agents` tells whether it runs. When the CLI cannot tell, a fresh claim holds, as before.
+async function heldBy($: Dollar, p: PackFile, run: string): Promise<string | null> {
+  if (!(await liveOwner($, p, run))) return null
+  const live = await liveSessions($)
+  return live && !live.has(p.sessionId!) ? null : p.sessionId
+}
+// Refused sessions hear it in their rules (compose) and the alpha hears it at once: an unadopted session works without gates.
+let refused: { name: string; owner: string } | null = null
+async function refuse($: Dollar, run: string, p: PackFile): Promise<boolean> {
+  const owner = await heldBy($, p, run)
+  refused = owner ? { name: p.name, owner } : null
+  if (owner) await tell($, { run, name: p.name }, `[bloodhound] session ${await $.session.id()} started in ${p.name}'s folder, but session ${owner} holds pack ${p.name}. The new session is no pack (no gates, no sign-off). Stop the one that should not run (claude stop <first 8 characters of its id>), then start the pack again.`)
+  return !!owner
 }
 
 // A research pack has no worktree: its brief starts with `bloodhound pack <name> run <run-id>`.
@@ -447,7 +481,7 @@ async function adoptBrief($: Dollar, text: string): Promise<Me | null> {
   const [, name, run] = MARKER.exec(text) ?? []
   if (!name || !run || run !== (await currentRun($))) return null
   const p = await readPack($, run, name)
-  if ((p?.kind !== 'research' && p?.kind !== 'check') || (await liveOwner($, p, run))) return null
+  if ((p?.kind !== 'research' && p?.kind !== 'check') || (await refuse($, run, p))) return null
   await claim($, run, p)
   await packActivate($)
   await openPanes($)
@@ -455,6 +489,13 @@ async function adoptBrief($: Dollar, text: string): Promise<Me | null> {
 }
 
 let packTimer: { cancel: () => void } | null = null
+// A tick that takes longer than 30 s (a slow machine) is not started twice.
+let ticking = false
+function guardedTick($: Dollar): void {
+  if (ticking) return
+  ticking = true
+  void tick($).catch(() => {}).finally(() => { ticking = false })
+}
 // Tools, own session id and tick for a pack session: at session start, or right after bloodhound-join.
 export async function packActivate($: Dollar): Promise<void> {
   const m = await me($)
@@ -469,7 +510,7 @@ export async function packActivate($: Dollar): Promise<void> {
   if (await readPack($, m.run, m.name)) await update($, m, (p) => ({ sessionId, ...(['planned', 'handover'].includes(p.status) ? { status: 'working' as const, notified: { ...p.notified, handover: false }, lastProgressAt: new Date().toISOString() } : {}) }))
   else await writePack($, m.run, { ...newPack(m.name), sessionId })
   packTimer?.cancel()
-  packTimer = $.clock.every(30_000, () => { void tick($).catch(() => {}) })
+  packTimer = $.clock.every(30_000, () => guardedTick($))
 }
 
 

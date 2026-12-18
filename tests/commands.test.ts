@@ -8,7 +8,7 @@ import { openPanes } from '../hooks/lib/panes'
 const ROOT = '/h/.claude/bloodhound'
 const DIR = `${ROOT}/runs/r1`
 const NOW = Date.parse('2026-11-27T12:00:00Z')
-const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string; packs?: Record<string, any>; limits?: any } = {}) => {
+const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string; packs?: Record<string, any>; limits?: any; stops?: string[] } = {}) => {
   const files: Record<string, string> = {}
   if (o.run !== false) {
     files[`${ROOT}/current`] = 'r1'
@@ -22,7 +22,10 @@ const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string;
   let view: any = 'unset'
   const closed: any[] = []
   const cancel = { n: 0 }
+  const runs: string[][] = []
   const $ = {
+    // `claude stop <short id>` succeeds for the ids in o.stops; everything else fails.
+    process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode: argv[1] === 'stop' && (o.stops ?? []).includes(argv[2] as string) ? 0 : 1, stdout: '', stderr: '' } } },
     fs: {
       read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] as string },
       write: async (p: string, t: string) => { files[p] = t },
@@ -35,7 +38,7 @@ const setup = (o: { alphaName?: string; run?: boolean; role?: any; cwd?: string;
     ui: { open: async () => ({}), close: async (a: any) => { closed.push(a) } },
     session: { id: async () => 'sid-me', cwd: async () => o.cwd ?? '/w/proj', send: async (a: any) => { sent.push(a) }, usage: async () => ({ rateLimits: [], context: { window: 1 } }) },
   }
-  return { $, files, sent, registered, role: () => st, view: () => view, closed, cancel }
+  return { $, files, sent, registered, role: () => st, view: () => view, closed, cancel, runs }
 }
 
 test('join without a run says so', async () => {
@@ -112,7 +115,20 @@ test('stop lists cleanup', async () => {
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null, oldSessions: ['so'] } } })
   const lines = (await stop(s.$)).text.split('\n')
   expect(lines[0]).toBe('Hunt r1 ended. 3 packs released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch -D bloodhound/r1/a', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made'])
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch --list "bloodhound/*" (the branch of a could not be read)', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made'])
+})
+
+test('stop: stops every pack session itself and names the branch the worktree really has', async () => {
+  const A = 'aaaaaaaa-1111-2222-3333-444444444444', O = 'bbbbbbbb-1111-2222-3333-444444444444', C = 'cccccccc-1111-2222-3333-444444444444'
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, stops: ['aaaaaaaa', 'bbbbbbbb'], packs: { a: { sessionId: A, oldSessions: [O], cwd: '/w/.claude/worktrees/bh-a' }, c: { kind: 'research', sessionId: C, cwd: '/w' } } })
+  // run 20261218-0605: the alpha used a short run id in the branch name
+  s.files['/w/.claude/worktrees/bh-a/.git'] = 'gitdir: /w/.git/worktrees/bh-a'
+  s.files['/w/.git/worktrees/bh-a/HEAD'] = 'ref: refs/heads/bloodhound/20261218-0605/a\n'
+  const lines = (await stop(s.$)).text.split('\n')
+  expect(s.runs.filter((r) => r[1] === 'stop').map((r) => r[2])).toEqual(['bbbbbbbb', 'aaaaaaaa', 'cccccccc'])
+  expect(lines).toContain('git branch -D bloodhound/20261218-0605/a')
+  // only the session that would not stop is left to the alpha
+  expect(lines.filter((l) => l.startsWith('session '))).toEqual([`session ${C} (c): claude stop cccccccc`])
 })
 
 test('stop lists the shared report worktree once, and only this hunt\'s own', async () => {
@@ -211,4 +227,18 @@ test('stop without a cost reading keeps the last known cost', async () => {
 
 test('stop by another session (the alpha is gone) does not add its own cost', async () => {
   expect(await stopCost(async () => ({ cost: { usd: 9 } }), 'alpha-1')).toEqual({ usd: 1, before: 2, session: 'alpha-1' })
+})
+
+test('stop: never stops the session that calls it, and never names a user branch for -D', async () => {
+  const ME = 'deadbeef-0000-1111-2222-333333333333', P = 'aaaaaaaa-1111-2222-3333-444444444444'
+  const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, stops: ['aaaaaaaa', 'deadbeef'], packs: { a: { sessionId: P, cwd: '/w/.claude/worktrees/bh-a' }, b: { sessionId: ME } } })
+  Object.assign(s.$.session, { id: async () => ME })
+  s.files[`${DIR}/alpha.json`] = JSON.stringify({ sessionName: ME, heartbeat: new Date(NOW).toISOString(), usage: {}, paused: null })
+  s.files['/w/.claude/worktrees/bh-a/.git'] = 'gitdir: /w/.git/worktrees/bh-a'
+  s.files['/w/.git/worktrees/bh-a/HEAD'] = 'ref: refs/heads/feature-x'
+  const lines = (await stop(s.$)).text.split('\n')
+  expect(s.runs.filter((r) => r[1] === 'stop').map((r) => r[2])).toEqual(['aaaaaaaa'])
+  expect(lines).toContain(`session ${ME} (b)`)
+  expect(lines.some((l) => l.includes('branch -D'))).toBe(false)
+  expect(lines).toContain('a is on branch feature-x, not a bloodhound branch: ask the user before deleting it')
 })

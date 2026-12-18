@@ -35,11 +35,41 @@ export async function readJson<T>($: Dollar, path: string): Promise<T | null> {
   // backup against a torn write; the fs API has no rename
   try { return await parse(path) } catch { return parse(`${path}.tmp`).catch(() => null) }
 }
+// One file at a time in this process: two overlapping writes (a slow tick and a tool call) cut a file short (run 20261218-0605).
+const queues = new Map<string, Promise<unknown>>()
+export function locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const r = (queues.get(key) ?? Promise.resolve()).then(fn, fn)
+  const tail = r.catch(() => {})
+  queues.set(key, tail)
+  void tail.then(() => { if (queues.get(key) === tail) queues.delete(key) })
+  return r
+}
 // shortcut: $.fs has no rename, so this writes tmp and then the target (not atomic); upgrade when the engine adds rename.
+// The read-back catches a write that was cut short; only a file that no longer parses is written again, so a newer
+// valid write of another process is never overwritten with this one. The lock covers this process only.
 export async function writeJson($: Dollar, path: string, value: unknown): Promise<void> {
   const text = JSON.stringify(value, null, 2)
-  await $.fs.write(`${path}.tmp`, text)
-  await $.fs.write(path, text)
+  const parses = async (p: string) => { try { JSON.parse(await $.fs.read(p)); return true } catch { return false } }
+  await locked(path, async () => {
+    for (const p of [`${path}.tmp`, path]) {
+      let ok = false
+      for (let i = 0; i < 3 && !ok; i++) { await $.fs.write(p, text); ok = await parses(p) }
+      // shortcut: still broken after three writes is left as it is (readJson falls back to the other copy, and an
+      // unreadable alpha.json is reported as such); upgrade to an error once callers can handle one.
+    }
+  })
+}
+// Read, change and write one JSON file without another write of this process in between.
+export async function modifyJson<T>($: Dollar, path: string, fn: (v: T | null) => T | null): Promise<void> {
+  await locked(`rmw:${path}`, async () => {
+    const v = fn(await readJson<T>($, path))
+    if (v !== null) await writeJson($, path, v)
+  })
+}
+
+// The pack file, changed under the same lock as the pack session's own updates in this process.
+export async function modifyPack($: Dollar, id: string, name: string, fn: (p: PackFile) => PackFile): Promise<void> {
+  await modifyJson<PackFile>($, `${await runDir($, id)}/pack/${safeId(name, 'pack name')}.json`, (p) => p && fn(p))
 }
 
 export async function readRun($: Dollar, id: string) { return readJson<RunFile>($, `${await runDir($, id)}/run.json`) }

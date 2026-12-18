@@ -16,15 +16,28 @@ function resolve(base: string, p: string): string {
   return out.join('/')
 }
 
-// null when it cannot be told: the caller must treat that as "no".
-export async function worktreeHead($: Dollar, cwd: string): Promise<string | null> {
-  const read = async (p: string) => (await $.fs.read(p).catch(() => null))?.trim() ?? null
-  const c = fwd(cwd).replace(/\/+$/, '')
-  // A worktree has a `.git` file pointing at its gitdir; reading a `.git` folder fails, which means a plain repo.
-  const dot = await read(`${c}/.git`)
+async function readTrim($: Dollar, p: string): Promise<string | null> { return (await $.fs.read(p).catch(() => null))?.trim() ?? null }
+// A worktree has a `.git` file pointing at its gitdir; reading a `.git` folder fails, which means a plain repo.
+async function gitDir($: Dollar, c: string): Promise<string | null> {
+  const dot = await readTrim($, `${c}/.git`)
   const pointer = dot === null ? null : /^gitdir:\s*(.+)$/.exec(dot)?.[1]
   if (dot !== null && !pointer) return null
-  const gitdir = pointer ? resolve(c, fwd(pointer.trim())) : `${c}/.git`
+  return pointer ? resolve(c, fwd(pointer.trim())) : `${c}/.git`
+}
+
+// The branch a worktree has checked out (`bloodhound/<run>/<name>`), or null: detached, gone, or unreadable.
+export async function worktreeBranch($: Dollar, cwd: string): Promise<string | null> {
+  const gitdir = await gitDir($, fwd(cwd).replace(/\/+$/, ''))
+  const head = gitdir ? await readTrim($, `${gitdir}/HEAD`) : null
+  return /^ref:\s*refs\/heads\/(\S+)$/.exec(head ?? '')?.[1] ?? null
+}
+
+// null when it cannot be told: the caller must treat that as "no".
+export async function worktreeHead($: Dollar, cwd: string): Promise<string | null> {
+  const read = (p: string) => readTrim($, p)
+  const c = fwd(cwd).replace(/\/+$/, '')
+  const gitdir = await gitDir($, c)
+  if (!gitdir) return null
   const common = await read(`${gitdir}/commondir`)
   const dir = common ? resolve(gitdir, fwd(common)) : gitdir
   // Shared refs (branches, tags) live in the common dir only: a copy in the worktree's own gitdir is never read.
