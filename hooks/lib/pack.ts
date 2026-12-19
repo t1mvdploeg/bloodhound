@@ -306,24 +306,23 @@ export async function onHandover($: Dollar, e: any): Res {
   return { result: 'Handed over. Stop here; a fresh session continues from your handover file.' }
 }
 
-// Parallel Agent calls in one message run their hooks at once: one at a time, so each sees the pups started before it and no count is lost.
-let spawnQueue: Promise<unknown> = Promise.resolve()
-export function onSpawn($: Dollar, e: any, next: any): Promise<any> {
-  const r = spawnQueue.then(() => spawnOne($, e, next))
-  spawnQueue = r.catch(() => {})
-  return r
-}
-
+// Parallel Agent calls in one message run their hooks at once. They are not queued: waiting in a queue counts against
+// each hook's time budget, and the hooks that ran out were dropped uncounted (sniff run, "ignored its signal").
+// Spawns between the cap check and their start are reserved here instead, so the cap holds; the count is a locked update.
+let starting = 0
 // The spawn answer names the model the pup runs on; the pack keeps the distinct ones for its cost line.
-async function spawnOne($: Dollar, e: any, next: any) {
+export async function onSpawn($: Dollar, e: any, next: any) {
   // Only a pack is capped; an error here lets the pup start (register's .catch), a broken counter must not block work.
   const pm = await me($)
+  let r: any
   if (pm) {
-    const n = (await $.agent.list().catch(() => [])).filter((a: any) => ['pending', 'running', 'waiting'].includes(a.status)).length
+    const listed = (await $.agent.list().catch(() => [])).filter((a: any) => ['pending', 'running', 'waiting'].includes(a.status)).length
     const max = limitsFor(await readRun($, pm.run)).maxPups
+    const n = listed + starting // no await between this check and the reservation
     if (n >= max) return { deny: `bloodhound: maxPups ${max} reached (${n} running). Wait until one finishes, then start the next.` }
-  }
-  const r = await next(e)
+    starting++
+    try { r = await next(e) } finally { starting-- }
+  } else r = await next(e)
   const m = r ? pm : null
   // The live agent list drops finished agents, so the spawns are counted here.
   // A failing counter must not make the caller run next twice.

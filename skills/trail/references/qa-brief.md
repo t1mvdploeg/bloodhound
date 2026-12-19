@@ -58,9 +58,9 @@ A finding is something a user would notice: an error, a wrong value, a step that
 `evidence` is the path of one screenshot that exists. `items` may be empty (a clean flow); `scope` may not. Write the file as you go. At most 10 findings: keep the most severe. Never write another pack's files: an approved report stays as it is.
 
 ## Confirm every finding
-Confirm only after you have walked the whole flow. Do not use Chrome yourself while a pup runs. Start one pup (Opus 5.5) per finding, **one after another**: one browser, one clicker. Give it only this prompt:
+Confirm only after you have walked the whole flow. Do not use Chrome yourself while a pup runs. Start one pup per finding (Opus 5.5 unless the alpha named another model), **one after another**: one browser, one clicker. Give it only this prompt:
 
-> Load the Claude in Chrome tools with ToolSearch and call tabs_context_mcp with createIfEmpty true. Work in a tab of your own at <url>, at <width> (do not resize), touch no other tab and trigger no dialogs. Do these steps: <steps>. Expected: <expected>. Say whether the fault holds and what you saw. Take a screenshot with save_to_disk true, copy it with a shell command to <dir>/<pack>/<id>-confirm.jpg, and close every tab you opened. You do not get the finder's reasoning.
+> Load the Claude in Chrome tools with ToolSearch and call tabs_context_mcp with createIfEmpty true. Work in a tab of your own at <url>, at <width> (do not resize), touch no other tab and trigger no dialogs. Do these steps: <steps>. Expected: <expected>. Say whether the fault holds and what you saw. Take a screenshot with save_to_disk true, copy it with a shell command to <dir>/<pack>/<id>-confirm.jpg, and close every tab you opened. Change no code and no real data beyond these steps. You do not get the finder's reasoning.
 
 Set `confirmed` to true only when the pup says it holds; put what it saw in `confirmNote`. A finding the pup does not see: set `confirmed` to false and keep its note.
 

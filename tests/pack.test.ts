@@ -1108,6 +1108,21 @@ test('two pups started in one message: the cap holds and both spawns count', asy
   expect(s2.pk().cost?.pups).toBe(2)
 })
 
+test('a slow pup start does not hold up the next one (no queue: waiting counts against the hook budget)', async () => {
+  const agents: any[] = []
+  const s = setup('pack', {}, { agents, run: { limits: { maxPups: 3 } } })
+  let release!: () => void
+  const slow = onSpawn(s.$, {}, () => new Promise((ok) => { release = () => ok({}) }))
+  const fast = await onSpawn(s.$, {}, async () => ({ model: 'm' }))
+  expect(fast.model).toBe('m') // resolved while the slow start is still open
+  expect((await onSpawn(s.$, {}, async () => ({}))).deny).toBeUndefined()
+  // Three reserved or counted: the slow one still holds its place.
+  agents.push(AGENT('running'), AGENT('running'))
+  expect((await onSpawn(s.$, {}, async () => ({}))).deny).toContain('maxPups 3 reached (3 running)')
+  release(); await slow
+  expect(s.pk().cost?.pups).toBe(3)
+})
+
 test('onSpawn below the cap spawns and counts', async () => {
   const s = setup('pack', {}, { agents: [AGENT('running'), AGENT('completed')], run: { limits: { maxPups: 2 } } })
   await onSpawn(s.$, {}, async () => ({}))
