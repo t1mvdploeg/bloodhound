@@ -87,7 +87,8 @@ export async function compose($: Dollar, e: any, next: any) {
   const p = await readPack($, m.run, m.name)
   const paused = p?.status === 'paused' || !!(await readAlpha($, m.run))?.paused
   // Verdict notes and tell_pack text reach the pack here (a trusted channel): the wake messages carry no content.
-  const message = p?.alphaMessage ? `\nLast message from the alpha: ${esc(p.alphaMessage)}` : ''
+  const list = p?.alphaMessages?.length ? p.alphaMessages : p?.alphaMessage ? [{ at: '', text: p.alphaMessage }] : []
+  const message = list.length ? `\nMessages from the alpha, oldest first (a later one wins where they differ):${list.map((x) => `\n- ${x.at ? `${esc(x.at)}: ` : ''}${esc(x.text).split('\n').join('\n  ')}`).join('')}` : '' // indented: a line in a message cannot pose as an entry
   const verdict = p?.lastFromAlpha ? `\nLast verdict notes from the alpha: ${esc(p.lastFromAlpha)}\n(run ${m.run}, verdict file ${await runDir($, m.run)}/verdicts/${m.name}.json)` : ''
   // The submitted notice waits for the turn to end; this line also reaches a pack that works in one long turn.
   const handover = p?.notified?.handover && HANDOVER_FROM.includes(p.status) ? `\nYour context is filling up. Now, before anything else, write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` : ''
@@ -310,18 +311,24 @@ export async function onHandover($: Dollar, e: any): Res {
 // each hook's time budget, and the hooks that ran out were dropped uncounted (sniff run, "ignored its signal").
 // Spawns between the cap check and their start are reserved here instead, so the cap holds; the count is a locked update.
 let starting = 0
+// Spawns that finished starting: one that finished while our agent.list was in flight may be missing from that list.
+let started = 0
 // The spawn answer names the model the pup runs on; the pack keeps the distinct ones for its cost line.
 export async function onSpawn($: Dollar, e: any, next: any) {
   // Only a pack is capped; an error here lets the pup start (register's .catch), a broken counter must not block work.
   const pm = await me($)
   let r: any
   if (pm) {
-    const listed = (await $.agent.list().catch(() => [])).filter((a: any) => ['pending', 'running', 'waiting'].includes(a.status)).length
     const max = limitsFor(await readRun($, pm.run)).maxPups
-    const n = listed + starting // no await between this check and the reservation
+    const before = started
+    const listed = (await $.agent.list().catch(() => [])).filter((a: any) => ['pending', 'running', 'waiting'].includes(a.status)).length
+    // No await between this check and the reservation. Counting a fresh start twice only errs toward refusing.
+    const n = listed + starting + (started - before)
     if (n >= max) return { deny: `bloodhound: maxPups ${max} reached (${n} running). Wait until one finishes, then start the next.` }
     starting++
-    try { r = await next(e) } finally { starting-- }
+    // A spawn that fails is answered here: the outer .catch would call next a second time, uncapped and uncounted.
+    try { r = await next(e) } catch (err) { return { deny: `bloodhound: the pup did not start (${String((err as any)?.message ?? err).slice(0, 200)}).` } }
+    finally { starting--; if (r) started++ }
   } else r = await next(e)
   const m = r ? pm : null
   // The live agent list drops finished agents, so the spawns are counted here.

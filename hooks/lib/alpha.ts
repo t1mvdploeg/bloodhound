@@ -327,8 +327,9 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   }
   const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
   if (e.kind === 'check' && !headAtStart) return { deny: `bloodhound: a check pack needs a git project; could not read HEAD in ${e.cwd}.` }
+  // A re-registration is a new brief: messages that belonged to the old one go, or they could contradict it.
   const fresh = newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, evidence: e.evidence ?? null, ports: e.ports ?? [], registeredAt: new Date(await $.clock.now()).toISOString(), headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })
-  await writePack($, run, again ? { ...old!, ...fresh, status: old!.sessionId ? 'working' : 'planned', sessionId: old!.sessionId, cost: old!.cost } : fresh)
+  await writePack($, run, again ? { ...old!, ...fresh, alphaMessage: null, alphaMessages: [], status: old!.sessionId ? 'working' : 'planned', sessionId: old!.sessionId, cost: old!.cost } : fresh)
   await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} pack ${name} ${again ? 're-' : ''}registered (${e.kind})`).catch(() => {})
   return { result: `Pack ${name} ${again ? 're-' : ''}registered.` }
 }
@@ -404,14 +405,17 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
 }
 
 // Any session can send a peer message with the mod's prefix, so the text goes into the pack file (shown by compose) and only a content-free wake-up is sent.
+const MAX_MESSAGES = 10
 export async function onTellPack($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
   const run = await currentAlphaRun($)
   if (typeof run !== 'string') return run
   const p = await readPack($, run, String(e.pack ?? ''))
   if (!p?.sessionId) return { deny: `bloodhound: pack ${e.pack} has no session to tell.` }
-  await modifyPack($, run, p.name, (x) => ({ ...x, alphaMessage: String(e.text ?? '') })) // own field: a later verdict must not overwrite it
-  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} message to ${p.name}`).catch(() => {})
-  await $.session.send({ to: { sessionId: p.sessionId }, text: `[bloodhound] the alpha left you a message (${new Date(await $.clock.now()).toISOString()}): read alphaMessage in ${await runDir($, run)}/pack/${p.name}.json (also in your rules from your next turn).` })
+  const at = new Date(await $.clock.now()).toISOString(), text = String(e.text ?? '')
+  // Own fields: a later verdict must not overwrite them. A list, so a second message never drops the first (run 20261218-0605).
+  await modifyPack($, run, p.name, (x) => ({ ...x, alphaMessage: text, alphaMessages: [...(x.alphaMessages ?? []), { at, text }].slice(-MAX_MESSAGES) }))
+  await appendLog($, run, `${at} message to ${p.name}`).catch(() => {})
+  await $.session.send({ to: { sessionId: p.sessionId }, text: `[bloodhound] the alpha left you a message (${at}): read alphaMessages in ${await runDir($, run)}/pack/${p.name}.json (also in your rules from your next turn).` })
   return { result: `Sent to ${p.name}.` }
 }
 

@@ -28,14 +28,20 @@ export async function stopSession($: Dollar, sessionId: string): Promise<boolean
 // A dev server a pack started outlives `claude stop`: its shell is orphaned (live test 20261218-2202).
 // Only a dev-server runtime (node, python and the like) that listens on one of the pack's own ports and started after
 // the pack was registered is stopped: a server of another project that was there before, or a system listener such as
-// Docker's or WSL's, is never touched. Returns a line per port.
-// shortcut: Windows only (Get-NetTCPConnection); elsewhere the alpha is told to stop it. Upgrade with lsof when a Mac hunt needs it.
+// Docker's or WSL's, is never touched. Returns a line per port. Windows through Get-NetTCPConnection, macOS and Linux through lsof and ps.
 export async function stopPorts($: Dollar, ports: number[], since: string): Promise<string[]> {
   if (!ports.length) return []
   const t = Date.parse(since)
-  if ((await $.env.get('OS')) !== 'Windows_NT' || Number.isNaN(t)) return ports.map((n) => `port ${n}: stop its dev server yourself`)
+  if (Number.isNaN(t)) return ports.map((n) => `port ${n}: stop its dev server yourself`)
+  const good = ports.filter((x) => Number.isInteger(x) && x >= 1024 && x <= 65535)
+  if ((await $.env.get('OS')) !== 'Windows_NT') {
+    const now: number = await $.clock.now()
+    const out: string[] = []
+    for (const n of good) out.push(`port ${n}: ${await stopPortUnix($, n, t, now)}`)
+    return out
+  }
   const out: string[] = []
-  for (const n of ports.filter((x) => Number.isInteger(x) && x >= 1024 && x <= 65535)) {
+  for (const n of good) {
     // The port and the time are numbers: nothing from a file reaches the command as text.
     const ps = `$c = Get-NetTCPConnection -LocalPort ${n} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique; if (-not $c) { 'free' }; foreach ($id in $c) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if (-not $p) { "gone $id" } elseif (-not $p.StartTime) { "kept $id (start time unreadable)" } elseif ($p.ProcessName -notmatch '^(node|python[0-9.]*|py|bun|deno|ruby|php|dotnet|java)$') { "kept $id $($p.ProcessName) (not a dev server)" } elseif ($p.StartTime.ToUniversalTime() -ge [DateTimeOffset]::FromUnixTimeMilliseconds(${t}).UtcDateTime) { Stop-Process -Id $id -Force; "stopped $id $($p.ProcessName)" } else { "kept $id $($p.ProcessName) (older than the pack)" } }`
     const r = await Promise.resolve().then(() => $.process.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], { timeoutMs: 30_000 })).catch(() => null)
@@ -43,4 +49,38 @@ export async function stopPorts($: Dollar, ports: number[], since: string): Prom
     out.push(said ? `port ${n}: ${said}` : `port ${n}: could not check; stop its dev server yourself`)
   }
   return out
+}
+
+// `ps -o etime=`: elapsed time as [[dd-]hh:]mm:ss, in seconds (macOS ps has no etimes).
+export function etimeSeconds(s: string): number | null {
+  const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/.exec(s)
+  return m ? ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]) : null
+}
+
+// The same rule as on Windows: a dev-server runtime on this port that started at or after `since` (ms) gets a TERM.
+const DEV = /^(node|python[0-9.]*|py|bun|deno|ruby|php|dotnet|java)$/i // macOS framework Python is `Python`; -notmatch on Windows ignores case too
+async function stopPortUnix($: Dollar, n: number, since: number, now: number): Promise<string> {
+  const run = (argv: string[]) => Promise.resolve().then(() => $.process.run(argv, { timeoutMs: 30_000 })).catch(() => null)
+  // -w: Linux lsof warns on stderr about mounts it cannot stat, also when the port is free.
+  const l = await run(['lsof', '-w', '-nP', `-iTCP:${n}`, '-sTCP:LISTEN', '-Fpc'])
+  const text = String(l?.stdout ?? '').trim()
+  // lsof exits 1 with no output when nothing listens; any other answer (a timeout, a kill) is no answer.
+  if (l?.exitCode === 1 && !text) return 'free'
+  if (l?.exitCode !== 0 || !text) return 'could not check; stop its dev server yourself'
+  const procs: { pid: string; cmd: string }[] = []
+  for (const line of text.split(/\r?\n/)) {
+    if (/^p\d+$/.test(line)) procs.push({ pid: line.slice(1), cmd: '' })
+    else if (line.startsWith('c') && procs.length) procs[procs.length - 1]!.cmd = line.slice(1)
+  }
+  if (!procs.length) return 'could not check; stop its dev server yourself'
+  const said: string[] = []
+  for (const { pid, cmd } of procs) {
+    if (!DEV.test(cmd)) { said.push(`kept ${pid} ${cmd} (not a dev server)`); continue }
+    const e = await run(['ps', '-o', 'etime=', '-p', pid])
+    const sec = e?.exitCode === 0 ? etimeSeconds(String(e.stdout)) : null
+    if (sec === null) { said.push(e?.exitCode === 1 ? `gone ${pid}` : `kept ${pid} (start time unreadable)`); continue }
+    if (now - sec * 1000 < since) { said.push(`kept ${pid} ${cmd} (older than the pack)`); continue }
+    said.push((await run(['kill', '-TERM', pid]))?.exitCode === 0 ? `stopped ${pid} ${cmd}` : `kept ${pid} ${cmd} (kill failed)`)
+  }
+  return said.join(', ')
 }

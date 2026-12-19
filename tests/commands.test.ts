@@ -126,7 +126,9 @@ test('stop: stops every pack session itself and names the branch the worktree re
   s.files['/w/.git/worktrees/bh-a/HEAD'] = 'ref: refs/heads/bloodhound/20261218-0605/a\n'
   const lines = (await stop(s.$)).text.split('\n')
   expect(s.runs.filter((r) => r[1] === 'stop').map((r) => r[2])).toEqual(['bbbbbbbb', 'aaaaaaaa', 'cccccccc'])
-  expect(lines).toContain('git branch -d bloodhound/20261218-0605/a # refused while not merged: ask the user before -D')
+  expect(lines).toContain('git branch -d bloodhound/20261218-0605/a')
+  expect(lines).toContain('if git refuses bloodhound/20261218-0605/a as not merged: ask the user before deleting it')
+  expect(lines.some((l) => /-D/.test(l))).toBe(false)
   // only the session that would not stop is left to the alpha
   expect(lines.filter((l) => l.startsWith('session '))).toEqual([`session ${C} (c): claude stop cccccccc`])
 })

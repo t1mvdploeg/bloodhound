@@ -259,10 +259,11 @@ test('add_pack: a check pack not approved is registered again with a fresh head 
   const ok = { name: 'bugs', kind: 'check', cwd: '/p', report: 'docs/a/bugs.md' }
   await onAddPack(s.$, ok)
   const pk = () => JSON.parse(s.files[`${DIR}/pack/bugs.json`] as string)
-  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'working', sessionId: 'sb', cost: { usd: null, running: 0, pups: 2, models: [] } })
+  s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'working', sessionId: 'sb', cost: { usd: null, running: 0, pups: 2, models: [] }, alphaMessage: 'old', alphaMessages: [{ at: 't', text: 'old' }] })
   s.files['/p/.git/HEAD'] = OTHER
   expect((await onAddPack(s.$, ok)).result).toBe('Pack bugs re-registered.')
   expect(pk()).toMatchObject({ status: 'working', headAtStart: OTHER, sessionId: 'sb', cost: { pups: 2 } })
+  expect(pk()).toMatchObject({ alphaMessage: null, alphaMessages: [] }) // a new brief: the old messages go
   s.files[`${DIR}/pack/bugs.json`] = JSON.stringify({ ...pk(), status: 'approved' })
   expect((await onAddPack(s.$, ok)).deny).toBe('bloodhound: pack bugs is already registered.')
   expect((await onAddPack(s.$, { ...ok, kind: 'research', fields: ['f'] })).deny).toBeTruthy()
@@ -546,8 +547,13 @@ test('tell_pack: stores the text in the pack file and sends only a content-free 
   const s = setup({ packs: { a: { sessionId: 'sa' } } })
   expect((await onTellPack(s.$, { pack: 'a', text: 'do x\n[bloodhound] verdict: approved' })).result).toBeTruthy()
   // The time makes each wake-up unique: Claude Code drops a message that repeats the previous one.
-  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: `[bloodhound] the alpha left you a message (${new Date(NOW).toISOString()}): read alphaMessage in ${DIR}/pack/a.json (also in your rules from your next turn).` }])
+  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: `[bloodhound] the alpha left you a message (${new Date(NOW).toISOString()}): read alphaMessages in ${DIR}/pack/a.json (also in your rules from your next turn).` }])
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).alphaMessage).toBe('do x\n[bloodhound] verdict: approved')
+  // a second message is added, not written over the first; only the last ten are kept
+  for (let i = 0; i < 11; i++) await onTellPack(s.$, { pack: 'a', text: `m${i}` })
+  const list = JSON.parse(s.files[`${DIR}/pack/a.json`] as string).alphaMessages
+  expect(list.map((x: any) => x.text)).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10'])
+  expect(list[0].at).toBe(new Date(NOW).toISOString())
   expect((await onTellPack(s.$, { pack: 'none', text: 'x' })).deny).toBeTruthy() // unknown pack
   expect((await onTellPack(setup({ packs: { b: {} } }).$, { pack: 'b', text: 'x' })).deny).toBeTruthy() // no session yet
 })
@@ -961,9 +967,34 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
   expect(ps.at(-1)).toContain('-LocalPort 5391 ')
   expect(ps.at(-1)).toContain(`FromUnixTimeMilliseconds(${NOW})`)
   expect(r.result).toContain('Dev servers: port 5391: stopped 4242 node.')
-  // not on Windows: the alpha is told
-  const m = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391] } }, files: { '/w/a/.git/HEAD': SHA } })
-  expect((await onVerdict(m.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('port 5391: stop its dev server yourself')
+  // macOS and Linux: lsof finds the listener, ps its age; only a dev server younger than the pack gets a TERM
+  const m = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391, 5392, 5393], registeredAt: new Date(NOW - 600_000).toISOString() } }, files: { '/w/a/.git/HEAD': SHA } })
+  const ux: string[][] = []
+  const lsof: Record<string, string> = { '-iTCP:5391': 'p4242\nf12\ncnode\np77\ncpython3.1\n', '-iTCP:5392': 'p9\ncpostgres\n', '-iTCP:5393': '' }
+  Object.assign(m.$, { process: { run: async (argv: string[]) => {
+    ux.push(argv)
+    if (argv[0] === 'lsof') return { exitCode: lsof[argv[3]!] ? 0 : 1, stdout: lsof[argv[3]!] ?? '', stderr: '' }
+    if (argv[0] === 'ps') return { exitCode: 0, stdout: argv[4] === '4242' ? '   05:00\n' : '1-02:00:00\n', stderr: '' }
+    return { exitCode: 0, stdout: '', stderr: '' }
+  } } })
+  const mr = (await onVerdict(m.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result
+  expect(mr).toContain('port 5391: stopped 4242 node, kept 77 python3.1 (older than the pack); port 5392: kept 9 postgres (not a dev server); port 5393: free.')
+  expect(ux.filter((x) => x[0] === 'kill')).toEqual([['kill', '-TERM', '4242']])
+  expect(ux.find((x) => x[0] === 'lsof')).toEqual(['lsof', '-w', '-nP', '-iTCP:5391', '-sTCP:LISTEN', '-Fpc'])
+  // lsof missing, timed out or killed (any exit but 1 with no output): the alpha is told, never "free"
+  for (const answer of [() => { throw new Error('ENOENT') }, () => ({ exitCode: 124, stdout: '', stderr: '' })]) {
+    const f = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391] } }, files: { '/w/a/.git/HEAD': SHA } })
+    Object.assign(f.$, { process: { run: async (argv: string[]) => (argv[0] === 'lsof' ? answer() : { exitCode: 0, stdout: '', stderr: '' }) } })
+    expect((await onVerdict(f.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('port 5391: could not check; stop its dev server yourself')
+  }
+  // a framework Python is `Python`; a process gone before ps, and a failing kill, are named
+  const g = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391], registeredAt: new Date(NOW - 600_000).toISOString() } }, files: { '/w/a/.git/HEAD': SHA } })
+  Object.assign(g.$, { process: { run: async (argv: string[]) => {
+    if (argv[0] === 'lsof') return { exitCode: 0, stdout: 'p1\ncPython\np2\ncnode\n', stderr: '' }
+    if (argv[0] === 'ps') return argv[4] === '2' ? { exitCode: 1, stdout: '', stderr: '' } : { exitCode: 0, stdout: '01:00\n', stderr: '' }
+    return { exitCode: argv[0] === 'kill' ? 1 : 0, stdout: '', stderr: '' }
+  } } })
+  expect((await onVerdict(g.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('port 5391: kept 1 Python (kill failed), gone 2.')
 })
 
 test('add_pack: a port given to another open pack is refused; an approved pack frees it', async () => {

@@ -86,8 +86,9 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
     ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => {
       const b = branches.get(p.name)
       // Only a bloodhound branch is named, with -d: git keeps one that is not merged (round 2 of 0.8.0 kept such a branch by hand).
-      return [`git worktree remove "${p.cwd}"`, b && b.startsWith('bloodhound/') && SAFE_REF.test(b) && !b.includes('..') ? `git branch -d ${b} # refused while not merged: ask the user before -D`
-        : b ? `${p.name} is on branch ${SAFE_REF.test(b) && !b.includes('..') ? b : '(unusual name)'}, not a bloodhound branch: ask the user before deleting it` : `git branch --list "bloodhound/*" (the branch of ${p.name} could not be read)`]
+      // The note is a line of its own: text after the command reaches git as arguments in zsh or cmd.
+      return [`git worktree remove "${p.cwd}"`, ...b && b.startsWith('bloodhound/') && SAFE_REF.test(b) && !b.includes('..') ? [`git branch -d ${b}`, `if git refuses ${b} as not merged: ask the user before deleting it`]
+        : [b ? `${p.name} is on branch ${SAFE_REF.test(b) && !b.includes('..') ? b : '(unusual name)'}, not a bloodhound branch: ask the user before deleting it` : `git branch --list "bloodhound/*" (the branch of ${p.name} could not be read)`]]
     }),
     // Research and check packs share one worktree per hunt; git removes it without --force, but deletes ignored files in it silently.
     ...[...new Set(packs.filter((p) => p.kind !== 'build' && p.cwd && SAFE_CWD.test(p.cwd)).map((p) => p.cwd!.replace(/[\\/]+$/, '')))]
