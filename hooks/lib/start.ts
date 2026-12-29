@@ -1,5 +1,5 @@
 // start_pack: the steps the alpha did by hand (worktree, settings copy, brief, `claude --bg` in the right folder) in one tool.
-import { appendLog, locked, MODEL_NAME, modelsFor, modifyJson, readPack, readRun, runDir, safeId, SAFE_CWD } from './runs'
+import { appendLog, locked, MODEL_NAME, modelsFor, modifyJson, modifyPack, readPack, readRun, runDir, safeId, SAFE_CWD } from './runs'
 import { heldBy, isFullHash } from './pack'
 import { halfMade, worktreeHead } from './git'
 import type { RunFile } from './types'
@@ -128,6 +128,9 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
       // An old branch tip is not the commit asked for (an integration commit made since).
       if (from && (await worktreeHead($, cwd)) !== from.toLowerCase())
         return { deny: `bloodhound: branch ${branch} already exists on another commit than ${from}. Remove the worktree and the branch, or start without from.` }
+      // Kept from the first start on: `done` compares with it, also after a restart in a new worktree.
+      const start = await worktreeHead($, cwd)
+      if (!exists && !p.startCommit) await modifyPack($, run_, name, (x) => ({ ...x, startCommit: start }))
       made = ` New worktree on ${branch}${from ? ` from ${from.slice(0, 12)}` : ''}.`
     } else if (from && (await worktreeHead($, cwd)) !== from.toLowerCase()) {
       return { deny: `bloodhound: the worktree ${cwd} already exists on another commit than ${from}. Remove it or start without from.` }

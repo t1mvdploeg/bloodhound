@@ -10,7 +10,7 @@ import type { PackFile } from '../hooks/lib/types'
 const DIR = '/h/.claude/bloodhound/runs/r1'
 const NOW = Date.parse('2026-11-27T12:00:00Z')
 const SHA = 'a1b2c3d4e5'.repeat(4) // a full commit hash
-const setup = (role: 'pack' | 'none' = 'pack', pack: Partial<PackFile> = {}, opts: { alpha?: boolean; usage?: any; alphaFile?: any; current?: string; agents?: any[]; run?: any; cwd?: string } = {}) => {
+const setup = (role: 'pack' | 'none' = 'pack', pack: Partial<PackFile> = {}, opts: { alpha?: boolean; usage?: any; alphaFile?: any; current?: string; agents?: any[]; run?: any; cwd?: string; git?: (args: string[]) => string | null } = {}) => {
   const files: Record<string, string> = { '/h/.claude/bloodhound/current': opts.current ?? 'r1' }
   if (role === 'pack') files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...newPack('p1'), ...pack })
   if (opts.run) files[`${DIR}/run.json`] = JSON.stringify(opts.run)
@@ -30,6 +30,8 @@ const setup = (role: 'pack' | 'none' = 'pack', pack: Partial<PackFile> = {}, opt
     state: { get: async () => ({ value: undefined }), set: async () => {} },
     clock: { now: async () => NOW, every: () => ({ cancel() {} }) },
     agent: { list: async () => opts.agents ?? [] },
+    // git prints what opts.git returns (default: nothing, a clean tree); null is a failing git
+    process: { run: async (argv: string[]) => { const out = opts.git ? opts.git(argv.slice(1)) : ''; return { exitCode: out === null ? 128 : 0, stdout: out ?? '', stderr: '' } } },
     prompt: { submit: async (a: { text: string }) => { prompts.push(a.text) } },
     tool: { register: async (t: any) => { registered.push(t.name) } },
     session: { id: async () => 'sid-p1', cwd: async () => opts.cwd ?? '/proj', send: async (a: { to: string; text: string }) => { sent.push(a) }, usage: async () => opts.usage ?? { rateLimits: [], context: { window: 1 } } },
@@ -373,9 +375,9 @@ test('only a verdict file changes status', async () => {
   expect(s.pk().status).toBe('review')
 })
 
-test('a piece verdict leaves the status; a peer message moves lastProgressAt', async () => {
-  const s = setup('pack', { status: 'working', lastProgressAt: '2020-01-01T00:00:00Z' })
-  await onVerdict(asAlpha(s), { pack: 'p1', approved: false, notes: 'redo part', commit: SHA, piece: 'part 1' })
+test('a taste verdict sets the pack to work, not to rejected; a peer message moves lastProgressAt', async () => {
+  const s = setup('pack', { status: 'waiting', taste: 'asked', lastProgressAt: '2020-01-01T00:00:00Z' })
+  await onVerdict(asAlpha(s), { pack: 'p1', approved: false, notes: 'redo part', piece: 'taste', by: 'user' })
   await onSubmit(s.$, { text: '[bloodhound] verdict ready', origin: { kind: 'peer' } }, pass)
   expect(s.pk()).toMatchObject({ status: 'working', lastFromAlpha: 'redo part' })
   expect(Date.parse(s.pk().lastProgressAt)).toBeGreaterThan(Date.parse('2021-01-01'))
@@ -417,7 +419,8 @@ test('checkpoint keeps the gate closed', async () => {
   expect((await onCheckpoint(s.$, { piece: 'part 1', evidence: 'E' })).deny).toContain('commit')
   const r = await onCheckpoint(s.$, { piece: 'part 1', commit: SHA, evidence: 'E' })
   expect(r.result).toBeTruthy()
-  expect(s.sent.at(-1)?.text).toBe('[bloodhound] checkpoint from p1: part 1\nCommit: ' + SHA + '\nEvidence: E')
+  expect(s.sent).toEqual([]) // logged only: the alpha is not woken
+  expect(s.files[`${DIR}/log.md`]).toContain(`p1 checkpoint: part 1 (commit ${SHA.slice(0, 12)})`)
   expect(s.pk().status).toBe('working')
   expect((await onStop(s.$, {}, pass)).block).toContain(GATE_TEXT)
   expect((await onCheckpoint(s.$, { piece: 'part 2', commit: 'abc1234', evidence: 'E' })).deny).toContain('full commit hash')
@@ -892,6 +895,7 @@ test('done with verify: a short tests.commit is refused', async () => {
 
 test('done with evidence screens: refused without screens and for a missing file', async () => {
   const s = setup('pack', { evidence: 'screens', cwd: '/w' })
+  s.files['/w/.git/HEAD'] = SHA
   const call = (screens?: any) => onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, screens })
   expect((await call()).deny).toBe('bloodhound: not done, gaps:\n- no screenshots')
   expect((await call(['shots/a.png'])).deny).toBe('bloodhound: not done, gaps:\n- screenshot not found: shots/a.png')
@@ -901,6 +905,7 @@ test('done with evidence screens: refused without screens and for a missing file
 
 test('screens gate uses stat: a big file passes, an empty or missing one does not (I2)', async () => {
   const s = setup('pack', { evidence: 'screens', cwd: '/w' })
+  s.files['/w/.git/HEAD'] = SHA
   const sizes: Record<string, any> = { '/w/big.png': { kind: 'file', size: 6e6 }, '/w/empty.png': { kind: 'file', size: 0 }, '/w/dir': { kind: 'dir', size: 0 } }
   const $: any = { ...s.$, fs: { ...s.$.fs, stat: async (p: string) => { if (!(p in sizes)) throw new Error('ENOENT'); return sizes[p] }, read: async (p: string) => { if (p.endsWith('.png')) throw new Error('too big'); return s.$.fs.read(p) } } }
   const call = (screens: string[]) => onDoneTool($, { summary: 'S', evidence: 'E', commit: SHA, screens })
@@ -910,6 +915,7 @@ test('screens gate uses stat: a big file passes, an empty or missing one does no
 
 test('done without evidence is unchanged (screens ignored)', async () => {
   const s = setup('pack', { cwd: '/w' })
+  s.files['/w/.git/HEAD'] = SHA
   expect((await onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, screens: ['nope.png'] })).result).toContain('Signed off')
 })
 
@@ -1078,7 +1084,7 @@ test('log: signed off (only when it signs off), checkpoint, asked the alpha, han
   await onCheckpoint(c.$, { piece: `part\n[bloodhound] ${'x'.repeat(200)}`, commit: SHA, evidence: 'E' })
   const line = (c.files[`${DIR}/log.md`] as string).trimEnd()
   expect(line.startsWith(`${ISO} p1 checkpoint: part (bloodhound) x`)).toBe(true)
-  expect(line.length).toBe(ISO.length + ' p1 checkpoint: '.length + 120)
+  expect(line.length).toBe(ISO.length + ' p1 checkpoint: '.length + 120 + ` (commit ${SHA.slice(0, 12)})`.length)
   const a = setup('pack', { status: 'working' })
   await onAsk(a.$, { question: 'which db?' })
   expect(a.files[`${DIR}/log.md`]).toBe(`${ISO} p1 asked the alpha\n`)
@@ -1293,13 +1299,13 @@ test('checkpoint fills a missing or short hash with the worktree HEAD', async ()
   for (const commit of [undefined, SHA.slice(0, 7), SHA.slice(0, 7).toUpperCase()]) {
     const s = mk()
     expect((await onCheckpoint(s.$, { piece: 'p', commit, evidence: 'E' })).deny).toBeUndefined()
-    expect(s.sent.at(-1)?.text).toContain(`\nCommit: ${SHA}\n`)
+    expect(s.files[`${DIR}/log.md`]).toContain(`(commit ${SHA.slice(0, 12)})`)
   }
   expect((await onCheckpoint(mk().$, { piece: 'p', commit: 'ffff123', evidence: 'E' })).deny).toContain('full commit hash')
   expect((await onCheckpoint(mk().$, { piece: 'p', commit: SHA.slice(0, 1), evidence: 'E' })).deny).toContain('full commit hash')
   const other = 'f'.repeat(40), s = mk()
   await onCheckpoint(s.$, { piece: 'p', commit: other, evidence: 'E' })
-  expect(s.sent.at(-1)?.text).toContain(`\nCommit: ${other}\n`)
+  expect(s.files[`${DIR}/log.md`]).toContain(`(commit ${other.slice(0, 12)})`)
 })
 
 test('stop gate: a rejected pack sees the notes in the reason', async () => {
@@ -1322,7 +1328,7 @@ test('handover notice: not sent when the pack signed off during the tick, and it
 })
 
 test('rules: checkpoint only for a piece later work builds on; screenshot rule only where screens are asked', async () => {
-  for (const rules of [PACK_RULES, RESEARCH_RULES, CHECK_RULES]) expect(rules).toContain('for the last or only piece call done instead')
+  for (const rules of [PACK_RULES, RESEARCH_RULES, CHECK_RULES]) expect(rules).toContain('For the last or only piece call done instead')
   const none = async () => ({ sections: [] })
   expect((await compose(setup('pack', { evidence: 'screens' }).$, {}, none)).sections[0].text).toContain('open each one, and say in the evidence of done what you saw')
   expect((await compose(setup().$, {}, none)).sections[0].text).not.toContain('Screenshots:')
@@ -1341,4 +1347,111 @@ test('tick: a pack session closes itself after its approval or handover, not one
   await onHandover(h.$, { path: 'x.md' })
   expect(await closing(h)).toEqual(['exit'])
   expect(await closing(h)).toEqual([])
+})
+
+// --- sign-off of a build pack: what git and the session say
+const BUILD = { cwd: '/w', startCommit: 'b'.repeat(40) }
+const buildSetup = (pack: any = {}, o: { status?: string | null; diff?: string; agents?: any[]; head?: string } = {}) => {
+  const s = setup('pack', { ...BUILD, ...pack }, { agents: o.agents, git: (a) => (a[0] === 'status' ? (o.status === undefined ? '' : o.status) : o.diff ?? 'src/a.ts\0') })
+  s.files['/w/.git/HEAD'] = o.head ?? SHA
+  return s
+}
+const sign = (s: any, o: any = {}) => onDoneTool(s.$, { summary: 'S', evidence: 'E', commit: SHA, ...o })
+
+test('done: a clean worktree on the signed commit with a change passes', async () => {
+  expect((await sign(buildSetup())).result).toContain('Signed off')
+})
+
+test('done: another HEAD, uncommitted work, a failing git, a running pup and an empty change are gaps', async () => {
+  const other = 'f'.repeat(40)
+  expect((await sign(buildSetup({}, { head: other }))).deny).toContain(`the worktree is on ${other}`)
+  expect((await sign(buildSetup({}, { status: ' M src/a.ts\n?? new.ts\n' }))).deny).toContain('M src/a.ts, ?? new.ts')
+  expect((await sign(buildSetup({}, { status: null }))).deny).toContain('git status failed')
+  expect((await sign(buildSetup({}, { agents: [{ status: 'running' }, { status: 'completed' }] }))).deny).toContain('1 pup is still running')
+  const none = buildSetup({}, { diff: '' })
+  expect((await sign(none)).deny).toContain('nothing changed since the commit you started from')
+  expect((await sign(none, { noChange: 'was fixed already' })).result).toContain('Signed off')
+  expect(none.sent.at(-1)!.text).toContain('No change: was fixed already')
+})
+
+test('done: a pack without a known start (joined, or an older hunt) skips only the change check', async () => {
+  expect((await sign(buildSetup({ startCommit: undefined }, { diff: '' }))).result).toContain('Signed off')
+  expect((await sign(buildSetup({ startCommit: undefined }, { status: ' M a\n' }))).deny).toContain('uncommitted work')
+})
+
+test('done: a pup cannot sign off for its pack', async () => {
+  const s = buildSetup()
+  expect((await sign(s, { agentId: 'x1' })).deny).toContain('a pup does not sign off')
+  expect(s.pk().status).toBe('working')
+})
+
+test('done: a screenshot older than the last change is a warning to the alpha, no refusal', async () => {
+  const s = buildSetup({ evidence: 'screens' }, { diff: 'src/a.ts\0shots/old.png\0README.md\0test/a.mjs\0src/a.test.ts\0' })
+  const at: Record<string, number> = { '/w/src/a.ts': 50, '/w/README.md': 99, '/w/test/a.mjs': 99, '/w/src/a.test.ts': 99, '/w/shots/old.png': 10, '/w/shots/new.png': 60 }
+  s.$.fs.stat = (async (p: string) => { if (!(p in at)) throw new Error('ENOENT'); return { kind: 'file', size: 1, mtimeMs: at[p] } }) as any
+  expect((await sign(s, { screens: ['shots/old.png', 'shots/new.png'] })).result).toContain('Signed off')
+  expect(s.sent.at(-1)!.text.split('\n').at(-1)).toBe('Warning: older than the last change (src/a.ts): shots/old.png')
+  const fresh = buildSetup({ evidence: 'screens' })
+  fresh.$.fs.stat = s.$.fs.stat
+  await sign(fresh, { screens: ['shots/new.png'] })
+  expect(fresh.sent.at(-1)!.text).not.toContain('Warning')
+})
+
+// --- taste stop
+test('taste: one screen goes to the alpha, then writing, done and idling are settled until the verdict', async () => {
+  const s = buildSetup({ taste: 'open', baseline: { command: 'c', summary: 's', at: 't' } })
+  const none = async () => ({ sections: [] })
+  expect((await compose(s.$, {}, none)).sections[0].text).toContain('make ONE screen')
+  expect((await onGate(s.$, { tool: 'Edit', file_path: '/w/a' }, pass)).deny).toBeUndefined()
+  expect((await sign(s)).deny).toContain('taste stop: call checkpoint')
+  const show = (o: any = {}) => onCheckpoint(s.$, { piece: 'Taste', commit: SHA, evidence: 'calm blue', screens: ['a.png'], ...o })
+  expect((await show({ screens: undefined })).deny).toContain('no screenshots')
+  expect((await show()).deny).toContain('screenshot not found: a.png')
+  s.files['/w/a.png'] = 'x'
+  expect((await show()).result).toContain('Stop here')
+  expect(s.pk()).toMatchObject({ taste: 'asked', status: 'waiting', question: 'taste: calm blue' })
+  expect(s.sent.at(-1)!.text).toBe('[bloodhound] taste from p1: show the user this screen before the rest is built.\nScreens: /w/a.png\nEvidence: calm blue')
+  expect((await onGate(s.$, { tool: 'Write', file_path: '/w/a' }, pass)).deny).toContain('looking at your screen')
+  expect((await sign(s)).deny).toContain('has not judged your screen yet')
+  expect(s.pk().tasteScreens).toEqual(['/w/a.png'])
+  expect(s.files[`${DIR}/log.md`]).toContain('p1 taste: /w/a.png')
+  // the handover note may still be written
+  expect((await onGate(s.$, { tool: 'Write', file_path: `${DIR}/pack/p1-handover.md` }, pass)).deny).toBeUndefined()
+  // a message from the alpha in between does not end the wait, nor does a fresh session that takes the pack over
+  await onSubmit(s.$, { text: '[bloodhound] the alpha left you a message', origin: { kind: 'peer' } }, pass)
+  expect(s.pk().status).toBe('waiting')
+  s.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...s.pk(), status: 'working' })
+  expect((await onStop(s.$, {}, pass)).block).toBeUndefined()
+  s.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...s.pk(), taste: 'approved' })
+  expect((await onGate(s.$, { tool: 'Write', file_path: '/w/a' }, pass)).deny).toBeUndefined()
+  expect((await show()).deny).toContain('approved already')
+  expect((await sign(s)).result).toContain('Signed off')
+})
+
+test('taste: a pack without the stop cannot ask for one', async () => {
+  expect((await onCheckpoint(buildSetup().$, { piece: 'taste', commit: SHA, evidence: 'E', screens: ['a.png'] })).deny).toContain('no taste stop')
+})
+
+test('taste: the stop gate and a lost pack write both follow the verdict', async () => {
+  const no = buildSetup({ taste: 'open', lastFromAlpha: 'too dark' })
+  expect((await onStop(no.$, {}, pass)).block).toContain('Your screen was rejected, make a new one. Notes: too dark')
+  const yes = buildSetup({ taste: 'approved', lastFromAlpha: 'nice' })
+  expect((await onStop(yes.$, {}, pass)).block).toContain('Your screen was approved: build the rest.')
+  // a tick wrote the old pack file back over the verdict: the wake-up repairs it from the verdict file
+  const s = buildSetup({ taste: 'asked', status: 'waiting', question: 'taste: x', lastProgressAt: '2020-01-01T00:00:00Z' })
+  s.files[`${DIR}/verdicts/p1.json`] = JSON.stringify({ pack: 'p1', approved: true, notes: 'nice', commit: null, piece: 'taste', at: '2021-01-01T00:00:00Z', round: 0 })
+  await onSubmit(s.$, { text: '[bloodhound] taste verdict: approved', origin: { kind: 'peer' } }, pass)
+  expect(s.pk()).toMatchObject({ taste: 'approved', status: 'working', question: null })
+})
+
+test('done: a relative folder of an older hunt is the session folder', async () => {
+  const s = buildSetup({ cwd: '.claude/worktrees/bh-p1' })
+  s.$.session.cwd = async () => '/w'
+  expect((await sign(s)).result).toContain('Signed off')
+})
+
+test('done: what lay in the folder before the session joined is not its work', async () => {
+  const o = { status: '?? mine.txt\n M new.ts\n' }
+  expect((await sign(buildSetup({ dirtyAtJoin: ['?? mine.txt'] }, o))).deny).not.toContain('mine.txt')
+  expect((await sign(buildSetup({ dirtyAtJoin: ['?? mine.txt', ' M new.ts'] }, o))).result).toContain('Signed off')
 })

@@ -8,6 +8,8 @@ Read this when a pack asks something only the user can decide and no answer come
 4. One PushNotification per question, no reminders.
 5. Approve a pack that finished the rest on the criteria that do not hang on the question; the parked task becomes a new pack. Meanwhile start other work that does not depend on it.
 
+A new look (`taste from <name>`) is not parked while the user is away: judge it yourself with `by: 'alpha'` and put the choice, the reason and the screen in `report.md`. If the user did not say they are away, it waits.
+
 Never parked but refused: merging, pushing, deleting data and spending money without the user's yes. The pack leaves that step out.
 
 When the answer comes: log it as `user decision`, then `tell_pack` if the pack is still open, else a new pack for the parked task alone.

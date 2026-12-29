@@ -1,16 +1,17 @@
 import type { Register } from 'claude-code'
 import { goodSegment } from './check'
 import { LIMITS } from './types'
-import type { AlphaFile, Limits, PackFile, RunFile } from './types'
+import type { AlphaFile, Limits, PackFile, RunFile, Verdict } from './types'
 import { alphaAlive, needsHandover, rollCost, summaryLine, usageAction } from './rules'
 import { howls, silent, startable } from './heartbeat'
 import { intake, QUESTIONS } from './intake'
-import { appendLog, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, modelsFor, listPacks, newPack, readAlpha, readPack, readRun, modifyPack, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
+import { appendLog, locked, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, modelsFor, listPacks, newPack, readAlpha, readPack, readRun, modifyJson, modifyPack, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
 import { getRole, setRole } from './role'
 import { openPanes } from './panes'
 import { stop } from './commands'
 import { BAD_COMMIT, esc, isFullHash } from './pack'
 import { worktreeHead } from './git'
+import { dirty, isAbs, runVerify } from './verify'
 import { dialogs, leave, stopPorts, stopSession } from './sessions'
 import { onStartPack, reportCwdProject, reportWorktree } from './start'
 import { onGuard } from './guard'
@@ -293,7 +294,7 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
   const given = cleanLimits(e.limits)
   const limits: Partial<Limits> = { ...k.limits, ...given }
   for (const key of ['maxPack', 'maxPups'] as const) if (given[key] != null) limits[key] = Math.min(given[key]!, k.limits[key] ?? LIMITS[key])
-  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy, answers: asked.answers, models: modelsFor({ models: k.models } as RunFile) }
+  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy, answers: asked.answers, away: e.away === true, models: modelsFor({ models: k.models } as RunFile) }
   await writeJson($, `${dir}/run.json`, run)
   await appendLog($, id, `${iso} run started: ${goal}`)
   await setCurrentRun($, id)
@@ -343,7 +344,7 @@ export async function onResume($: Dollar, e: any): Promise<{ result: string; den
     ...packs.map((p) => {
       const commit = p.pinned ?? p.signedCommit
       const asked = ['waiting', 'review'].includes(p.status) && p.question
-      return `- ${p.name}: ${p.kind}, ${p.status}${commit ? `, commit ${short(commit, 64)}` : ''}${asked ? `, asked: ${short(p.question!, 200)}` : ''}`
+      return `- ${p.name}: ${p.kind}, ${p.status}${commit ? `, commit ${short(commit, 64)}` : ''}${asked ? `, asked: ${short(p.question!, 200)}` : ''}${p.taste === 'asked' ? `, screens: ${short((p.tasteScreens ?? []).join(', '), 600)}` : ''}`
     }),
     ...(log.trim() ? ['Last lines of log.md:', ...log.trim().split('\n').slice(-10).map((l) => short(l, 300))] : []), untagged].filter(Boolean).join('\n')
   await appendLog($, id, `${new Date(await $.clock.now()).toISOString()} hunt resumed by a new alpha (session ${String(await $.session.id()).slice(0, 8)})`).catch(() => {})
@@ -355,14 +356,15 @@ ${capsLine(run)}` }
 export async function alphaStart($: Dollar): Promise<void> {
   // Tools in every session, behind ToolSearch (a plain session becomes the alpha by finding start_run); the alpha itself has them in its tool list.
   const isDeferred = !(await alphaRun($))
-  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, answers: { type: 'object', description: `The user\'s answers, one non-empty string each: ${Object.entries(QUESTIONS).map(([k, q]) => `${k} (${q})`).join(' ')} The call is refused without it. Never an answer the user did not give; "Not asked, the user said earlier: ..." is valid.` }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
+  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, answers: { type: 'object', description: `The user\'s answers, one non-empty string each: ${Object.entries(QUESTIONS).map(([k, q]) => `${k} (${q})`).join(' ')} The call is refused without it. Never an answer the user did not give; "Not asked, the user said earlier: ..." is valid.` }, away: { type: 'boolean', description: 'The user said they are away: then you may judge a new look for them. Change it later with set_away.' }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
   await $.tool.register({ name: 'resume_run', description: 'Resume an existing bloodhound run as its alpha session.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, isDeferred })
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
-  await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: str, evidence: { type: 'string', enum: ['screens'] }, ports: { type: 'array', items: { type: 'integer' }, description: 'Dev-server ports this pack (and its pups) may use; on approval the mod stops what listens there.' } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
+  await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: { type: 'string', description: 'The exact test command, as bash runs it in the worktree root; no pipe and no `|| true`, they hide a failure. Calling add_pack again for an open build pack changes only this. The mod runs it itself at the approval.' }, verifyBy: { type: 'string', enum: ['alpha'], description: 'Only for tests that take longer than 10 minutes: you run them and give the result with the verdict.' }, taste: { type: 'boolean', description: 'A new look: the pack makes one screen first and waits until the user has judged it.' }, evidence: { type: 'string', enum: ['screens'] }, ports: { type: 'array', items: { type: 'integer' }, description: 'Dev-server ports this pack (and its pups) may use; on approval the mod stops what listens there.' } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
   await $.tool.register({ name: 'start_pack', description: 'Start a registered pack: makes a build pack its worktree (from a commit, if given) and copies the project local settings, writes the brief to the run folder and starts claude --bg in the pack folder.', inputSchema: { type: 'object', properties: { pack: str, brief: { type: 'string', description: 'The whole brief.' }, from: { type: 'string', description: 'Full commit hash a new build worktree starts from (default: the project HEAD).' }, model: str }, required: ['pack', 'brief'] }, isDeferred })
   await $.tool.register({ name: 'tell_pack', description: 'Send a message to a pack session (answers, re-briefs, extra work). The text goes into the rules the pack sees as from the alpha, also after a handover.', inputSchema: { type: 'object', properties: { pack: str, text: str }, required: ['pack', 'text'] }, isDeferred })
-  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. A whole verdict on a build pack needs commit, a rejection too. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str, tests: { type: 'object', description: 'Your own run of the verify command of the pack, needed to approve a pack that has one.', properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
+  await $.tool.register({ name: 'set_away', description: 'The user leaves or is back (alpha only). While away you may judge a new look yourself.', inputSchema: { type: 'object', properties: { away: { type: 'boolean' } }, required: ['away'] }, isDeferred })
+  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. A whole verdict on a build pack needs commit, a rejection too. The mod runs the verify command of the pack itself (up to 10 minutes) and refuses an approval when it fails. With piece "taste" it passes on what the user said about the first screen of a new look.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: { type: 'string', enum: ['taste'] }, by: { type: 'string', enum: ['user', 'alpha'], description: 'With piece: who judged the look. An approval by alpha only while the user is away.' }, verify: { type: 'string', description: 'Only when asked: the verify command of a pack you did not register yourself.' }, tests: { type: 'object', description: "Only for a pack with verifyBy 'alpha': your own run of its verify command.", properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
   await $.tool.register({ name: 'handover_alpha', description: 'Hand the run to a fresh alpha (alpha only): writes handover.md and opens a new terminal that resumes the run.', inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The handover: state, open questions, status per pack, next steps, and every correction or preference the user gave.' }, force: { type: 'boolean', description: 'Open a terminal again after one that failed to start.' } }, required: ['text'] }, isDeferred })
   if (await alphaRun($)) { startTimer($); guardedTick($) }
 }
@@ -381,6 +383,8 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   // A port belongs to one open pack, or an approval of one would stop the other's server.
   const taken = e.ports?.length ? (await listPacks($, run)).filter((x) => x.name !== name && x.status !== 'approved' && x.ports?.some((n) => e.ports.includes(n))) : []
   if (taken.length) return { deny: `bloodhound: port ${taken[0]!.ports!.find((n) => e.ports.includes(n))} is already given to pack ${taken[0]!.name}.` }
+  if (e.verifyBy != null && (e.verifyBy !== 'alpha' || e.verify == null)) return { deny: "bloodhound: verifyBy can only be 'alpha', together with verify, for tests that take longer than 10 minutes." }
+  if (e.taste != null && (typeof e.taste !== 'boolean' || (e.taste && e.kind !== 'build'))) return { deny: 'bloodhound: taste is true or false, and only for a build pack.' }
   if (e.verify != null && e.kind !== 'build') return { deny: 'bloodhound: only a build pack has a verify command.' }
   if (e.model != null && (typeof e.model !== 'string' || !e.model.trim())) return { deny: 'bloodhound: model must be a non-empty string.' }
   // A research or check pack's report is read back by the mod, a build pack's worktree is how the mod adopts it.
@@ -400,6 +404,15 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   const old = await readPack($, run, name)
   // Registering a check pack again (new headAtStart) is allowed until it is approved.
   const again = old?.kind === 'check' && e.kind === 'check' && old.status !== 'approved'
+  // The test command of an open pack can be put right (too slow, not bash): without this it could never be approved.
+  if (old?.kind === 'build' && e.kind === 'build' && e.verify != null && old.status !== 'approved' && (e.verify !== old.verify || (e.verifyBy ?? null) !== (old.verifyBy ?? null))) {
+    const no = await tampered($, run, old, old.verify)
+    if (no) return { deny: no }
+    await modifyPack($, run, name, (x) => ({ ...x, verify: e.verify, verifyBy: e.verifyBy ?? null }))
+    await remember($, run, { ...old, verify: e.verify, verifyBy: e.verifyBy ?? null })
+    await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} pack ${name}: test command changed`).catch(() => {})
+    return { result: `Test command of ${name} changed, nothing else. Its brief still names the old one: tell it with tell_pack unless it has signed off.` }
+  }
   if (old && !again) return { deny: `bloodhound: pack ${name} is already registered.` }
   // Open = not approved, ticked within aliveMs (a dead or never-started pack stops counting), and not planned behind an unapproved dependency. Re-registering a check pack is no new pack.
   if (!old) {
@@ -415,10 +428,74 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
   const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
   if (e.kind === 'check' && !headAtStart) return { deny: `bloodhound: a check pack needs a git project; could not read HEAD in ${e.cwd}.` }
   // A re-registration is a new brief: messages that belonged to the old one go, or they could contradict it.
-  const fresh = newPack(name, { kind: e.kind, cwd: e.cwd ?? null, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, evidence: e.evidence ?? null, ports: e.ports ?? [], registeredAt: new Date(await $.clock.now()).toISOString(), headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })
+  // The pack session has another folder than this one: a relative cwd would point somewhere else there.
+  const cwd = e.kind === 'build' && !isAbs(String(e.cwd)) ? `${String(await $.session.cwd()).split(String.fromCharCode(92)).join('/').replace(/\/+$/, '')}/${e.cwd}` : e.cwd ?? null
+  const fresh = newPack(name, { kind: e.kind, cwd, dependsOn: e.dependsOn ?? [], fields: e.fields ?? [], report: e.kind === 'check' ? report : e.report ?? null, status: 'planned', model: e.model ?? null, verify: e.verify ?? null, ...(e.verifyBy ? { verifyBy: 'alpha' as const } : {}), ...(e.taste ? { taste: 'open' as const } : {}), evidence: e.evidence ?? null, ports: e.ports ?? [], registeredAt: new Date(await $.clock.now()).toISOString(), headAtStart, pupsAtStart: again ? old!.cost?.pups ?? 0 : 0 })
   await writePack($, run, again ? { ...old!, ...fresh, alphaMessage: null, alphaMessages: [], status: old!.sessionId ? 'working' : 'planned', sessionId: old!.sessionId, cost: old!.cost } : fresh)
+  await remember($, run, fresh)
   await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} pack ${name} ${again ? 're-' : ''}registered (${e.kind})`).catch(() => {})
-  return { result: `Pack ${name} ${again ? 're-' : ''}registered.` }
+  return { result: `Pack ${name} ${again ? 're-' : ''}registered.${e.kind === 'build' && !e.verify ? ' It has no tests: no verify command. Say so in the summary.' : ''}` }
+}
+
+// The mod runs `verify` without a permission prompt, and a pack can write its own pack file. So the command and folder
+// are kept in this session's state when the alpha registers them, and only those are run.
+const REG = { plugin: 'bloodhound', key: 'registered' }
+type Reg = { kind: string; verify: string | null; verifyBy: string | null; cwd: string | null }
+const regOf = (p: PackFile): Reg => ({ kind: p.kind, verify: p.verify ?? null, verifyBy: p.verifyBy ?? null, cwd: p.cwd })
+async function remember($: Dollar, run: string, p: PackFile): Promise<void> {
+  await locked('registered', async () => {
+    const old = (await $.state.get(REG))?.value
+    await $.state.set(REG, { run, packs: { ...(old?.run === run ? old.packs : {}), [p.name]: regOf(p) } })
+  })
+}
+// null when the pack file still says what was registered. A new alpha (handover) has no memory of it and names the command once.
+async function tampered($: Dollar, run: string, p: PackFile, named: unknown): Promise<string | null> {
+  const old = (await $.state.get(REG))?.value
+  const kept: Reg | undefined = old?.run === run ? old.packs?.[p.name] : undefined
+  const now = regOf(p)
+  if (kept) {
+    if (kept.kind === now.kind && kept.verify === now.verify && kept.verifyBy === now.verifyBy && kept.cwd === now.cwd) return null
+    await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} ${p.name}: verify or cwd in the pack file is not what was registered`).catch(() => {})
+    return `bloodhound: the pack file of ${p.name} no longer holds the test command and folder you registered (${esc(String(kept.verify))} in ${esc(String(kept.cwd))}); it now says ${esc(String(now.verify))} in ${esc(String(now.cwd))}. Nothing was run. Tell the user.`
+  }
+  if (!p.verify || named === p.verify) { await remember($, run, p); return null }
+  return `bloodhound: you did not register ${p.name} yourself (a handover), so check its test command against the brief first: ${esc(p.verify)} in ${esc(String(p.cwd))}. Right? Then give the verdict again with verify set to exactly that command.`
+}
+
+// One suite at a time: two at once slow each other down and can clash on a port. Refused, not queued: waiting here would
+// count against the hook's time budget.
+let testing: string | null = null
+async function modTests($: Dollar, run: string, p: PackFile, commit: string): Promise<{ tests: NonNullable<Verdict['tests']> } | { deny: string }> {
+  if (testing) return { deny: `bloodhound: the tests of ${testing} are still running; give this verdict when they are done.` }
+  testing = p.name
+  try {
+    // A deny rule of the user or the organization holds here too; nothing else asks, as the mod runs it.
+    const rule = await Promise.resolve().then(() => $.tool.check({ tool: 'Bash', input: { command: p.verify! } })).catch(() => null)
+    if (rule?.decision === 'deny') return { deny: `bloodhound: a permission rule refuses ${esc(p.verify!)}. Not run, not approved; ask the user.` }
+    const mine = async () => (await dirty($, p.cwd!))?.filter((l) => !p.dirtyAtJoin?.includes(l)) ?? null
+    const left = await mine()
+    if (!left) return { deny: `bloodhound: git status failed in ${p.cwd}; check it and retry.` }
+    if (left.length) return { deny: `bloodhound: ${p.name}'s worktree has uncommitted work, so its tests would not test ${commit.slice(0, 12)}: ${left.slice(0, 5).map((l) => esc(l.trim())).join(', ')}. Reject, or clean it up.` }
+    const r = await runVerify($, p.cwd!, p.verify!)
+    if ('error' in r) return { deny: `bloodhound: ${esc(p.verify!)} gave no result in ${p.cwd}: ${r.error}. Not approved.${/10 minutes/.test(r.error) ? " Change the command with add_pack (same name, kind and cwd): one that stays under 10 minutes, or verifyBy 'alpha'." : ' If the command itself is wrong, change it with add_pack (same name, kind and cwd).'}` }
+    // What the tests themselves wrote would refuse the next try as if the pack had left it.
+    const wrote = r.ok ? [] : (await mine()) ?? []
+    if (!r.ok) return { deny: `bloodhound: not approved, ${esc(p.verify!)} failed (exit ${r.exitCode}, ${r.seconds} s). Reject with this output:\n${esc(r.tail)}${wrote.length ? `\nThe test run itself changed files; restore them before you try again: ${wrote.slice(0, 5).map((l) => esc(l.trim())).join(', ')}` : ''}` }
+    // Minutes went by: what the pack did meanwhile was not tested, or was tested half.
+    if ((await readPack($, run, p.name))?.lastProgressAt !== p.lastProgressAt) return { deny: `bloodhound: ${p.name} went on working during its tests, so the result does not count. Wait until it is still, then give the verdict again.` }
+    const head = await worktreeHead($, p.cwd!)
+    if (head !== commit.toLowerCase()) return { deny: `bloodhound: ${p.name}'s worktree moved to ${head ?? 'an unreadable HEAD'} during the tests. Ask for a new sign-off.` }
+    return { tests: { by: 'mod', commit, passed: true, exitCode: 0, seconds: r.seconds, summary: esc(r.tail).split('\n').slice(-8).map((l) => l.trim()).join(' · ').slice(0, 300) } }
+  } finally { testing = null }
+}
+
+export async function onSetAway($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
+  const run = await currentAlphaRun($)
+  if (typeof run !== 'string') return run
+  if (typeof e.away !== 'boolean') return { deny: 'bloodhound: away is true or false.' }
+  await modifyJson<RunFile>($, `${await runDir($, run)}/run.json`, (x) => x && { ...x, away: e.away })
+  await appendLog($, run, `${new Date(await $.clock.now()).toISOString()} user decision: ${e.away ? 'away' : 'back'}`).catch(() => {})
+  return { result: e.away ? 'The user is away: you may judge a look yourself (by alpha), with the reason and the screen in report.md.' : 'The user is back: a look waits for their answer.' }
 }
 
 // The only way a pack gets approved or rejected: the verdict file, then the pack's status.
@@ -430,7 +507,15 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   const piece: string | null = e.piece ?? null
   const whole = !piece
   // A whole verdict is the sign-off decision: only after the pack signed off (checkpoint verdicts are for pieces).
-  if (whole && p.status !== 'review') return { deny: `bloodhound: ${p.name} has not signed off; use piece for a checkpoint verdict.` }
+  if (whole && p.status !== 'review') return { deny: `bloodhound: ${p.name} has not signed off yet.` }
+  if (piece !== null && piece !== 'taste') return { deny: "bloodhound: a checkpoint needs no verdict; the only piece you judge is 'taste'." }
+  if (piece) {
+    if (p.taste !== 'asked') return { deny: `bloodhound: ${p.name} has no screen waiting for a taste verdict.` }
+    if (e.by !== 'user' && e.by !== 'alpha') return { deny: "bloodhound: say whose verdict it is: by 'user' (they saw the screen and answered) or 'alpha' (only while the user is away)." }
+    // A no from the alpha is for a screen that shows no look (blank, broken); a yes in the user's name needs them away.
+    if (e.by === 'alpha' && e.approved && !(await readRun($, run))?.away) return { deny: 'bloodhound: the user is not away: show them the screen and wait for their answer. Did they say they are leaving? Then set_away first.' }
+    if (!String(e.notes ?? '').trim()) return { deny: e.by === 'user' ? 'bloodhound: put what the user said in notes.' : 'bloodhound: put your reason in notes, and in report.md with the screen.' }
+  }
   // A build pack's approval pins the commit it signed off with `done`: the alpha names it in full, another one is refused.
   const commit: string | null = e.commit == null ? null : String(e.commit)
   if (commit !== null && !isFullHash(commit)) return { deny: BAD_COMMIT }
@@ -446,10 +531,19 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
     if (!head) return { deny: `bloodhound: could not read ${p.name}'s worktree HEAD; check it and retry.` }
     if (head !== commit!.toLowerCase()) return { deny: `bloodhound: ${p.name}'s worktree HEAD is ${head}, not ${commit}. Review the current head or ask for a new sign-off.` }
   }
-  // A verify pack is approved only on the alpha's own run of the tests on the approved commit.
+  if (whole && e.approved) {
+    const no = await tampered($, run, p, e.verify)
+    if (no) return { deny: no }
+  }
+  // A verify pack is approved only when the mod's own run of the tests on the approved commit is green. Only a pack registered
+  // with verifyBy 'alpha' (a suite the mod cannot wait for) rests on the alpha's word.
   const t = e.tests
-  const tests = t && typeof t === 'object' ? { commit: typeof t.commit === 'string' ? t.commit : '', passed: t.passed === true, summary: String(t.summary ?? '') } : null
-  if (whole && e.approved && p.verify) {
+  let tests: Verdict['tests'] = p.verifyBy === 'alpha' && t && typeof t === 'object' ? { by: 'alpha', commit: typeof t.commit === 'string' ? t.commit : '', passed: t.passed === true, summary: String(t.summary ?? '') } : null
+  if (whole && e.approved && p.verify && p.verifyBy !== 'alpha') {
+    const r = await modTests($, run, p, commit!)
+    if ('deny' in r) return r
+    tests = r.tests
+  } else if (whole && e.approved && p.verify) {
     if (!tests) return { deny: `bloodhound: give tests: run ${p.verify} yourself on ${commit ?? p.signedCommit} and pass { commit, passed, summary }.` }
     if (!tests.passed) return { deny: 'bloodhound: your tests did not pass; reject instead.' }
     if (!isFullHash(tests.commit) || !commit || tests.commit.toLowerCase() !== commit.toLowerCase()) return { deny: 'bloodhound: tests.commit is not the commit you approve.' }
@@ -457,10 +551,11 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   const prev = await readVerdict($, run, p.name)
   // The verdict file keeps the count too: a stale pack write may have lost it.
   const rejections = Math.max(p.rejections, prev?.rejections ?? 0) + (whole && !e.approved ? 1 : 0)
+  const round = (prev?.round ?? 0) + (whole ? 1 : 0) // a look is no round of the review
   // round and rejections are in the file so they can be restored from it.
-  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round: (prev?.round ?? 0) + 1, rejections,
+  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round, rejections,
     // Every rejection stays readable after the approval overwrites the notes: the lessons at the end of a hunt come from it.
-    rejected: [...(prev?.rejected ?? []), ...(e.approved ? [] : [{ round: (prev?.round ?? 0) + 1, commit, piece, notes: String(e.notes ?? '') }])], ...(tests ? { tests } : {}) }
+    rejected: [...(prev?.rejected ?? []), ...(e.approved ? [] : [{ round, commit, piece, notes: String(e.notes ?? '') }])], ...(tests ? { tests } : {}) }
   // shortcut: a re-read just before writing narrows, not closes, the race with a new sign-off; the fs API has no lock.
   const now = whole ? await readPack($, run, p.name) : p
   if (whole && (now?.status !== 'review' || now?.signedCommit !== p.signedCommit)) return { deny: `bloodhound: ${p.name} changed during your review (new commit or sign-off). Review it again.` }
@@ -468,11 +563,12 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   // Locked re-read: the pack wrote its own progress meanwhile; only the verdict's fields are set.
   await modifyPack($, run, p.name, (cur) => ({ ...cur, lastFromAlpha: v.notes, rejections,
     // A later verdict overwrites the notes: a rejected piece also stays with the messages until the pack has seen it.
-    ...(piece && !v.approved ? { alphaMessages: [...(cur.alphaMessages ?? []), { at: v.at, text: `Checkpoint rejected (${piece}): ${v.notes}` }].slice(-MAX_MESSAGES) } : {}), ...(whole ? { status: v.approved ? 'approved' : 'rejected', ...(v.approved ? { pinned: v.commit } : {}) } : {}) }))
+    ...(piece && !v.approved ? { alphaMessages: [...(cur.alphaMessages ?? []), { at: v.at, text: `The look was rejected: ${v.notes}` }].slice(-MAX_MESSAGES) } : {}), ...(whole ? { status: v.approved ? 'approved' : 'rejected', ...(v.approved ? { pinned: v.commit } : {}) } : { taste: v.approved ? 'approved' as const : 'open' as const, question: null, ...(cur.status === 'handover' ? {} : { status: 'working' as const }) }) }))
   const word = v.approved ? 'approved' : 'rejected'
+  if (piece) await appendLog($, run, `${v.at} ${e.by === 'user' ? 'user decision' : 'decided by the alpha'}: the look of ${p.name} ${word}: ${esc(v.notes).split('\n').join(' ').slice(0, 300)}`).catch(() => {})
   const where = piece ? ` piece ${esc(piece).split('\n').join(' ').slice(0, 120)}` : ''
-  await appendLog($, run, `${v.at} verdict ${p.name}: ${word} (round ${v.round})${where}`).catch(() => {})
-  const head = whole ? `[bloodhound] verdict: ${word}` : `[bloodhound] checkpoint verdict: ${word} (${esc(piece)})`
+  await appendLog($, run, `${v.at} verdict ${p.name}: ${word}${whole ? ` (round ${v.round})` : where}`).catch(() => {})
+  const head = whole ? `[bloodhound] verdict: ${word}` : `[bloodhound] taste verdict: ${word}`
   if (p.sessionId) await $.session.send({ to: { sessionId: p.sessionId }, text: `${head}\n${esc(v.notes)}` }).catch(() => {})
   const max = limitsFor(await readRun($, run)).maxRejections
   const limit = p.kind === 'build' ? max : Math.min(max, 2)
@@ -495,7 +591,7 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
       stopped += ` Dev servers: ${lines.join('; ')}.`
     }
   }
-  return { result: `Verdict ${v.approved ? 'approved' : 'rejected'}${piece ? ` for ${piece}` : ''} recorded for ${p.name}.${stopped}${escalate}` }
+  return { result: `Verdict ${v.approved ? 'approved' : 'rejected'}${piece ? ` for ${piece}` : ''} recorded for ${p.name}.${whole && v.approved && p.kind === 'build' && !p.verify ? ' It had no tests: say so in the summary.' : ''}${stopped}${escalate}` }
 }
 
 // Any session can send a peer message with the mod's prefix, so the text goes into the pack file (shown by compose) and only a content-free wake-up is sent.
@@ -541,6 +637,7 @@ export function registerAlpha(on: On): void {
   on('tool.call', { tool: ADD_PACK }, ($, e) => onAddPack($, e)).catch(() => ({ deny: 'bloodhound: add_pack failed.' }))
   on('tool.call', { tool: START_PACK }, ($, e) => startPack($, e)).catch(() => ({ deny: 'bloodhound: start_pack failed; start the pack by hand (see the alpha skill).' }))
   on('tool.call', { tool: VERDICT }, ($, e) => onVerdict($, e)).catch(() => ({ deny: 'bloodhound: verdict failed.' }))
+  on('tool.call', { tool: 'mcp__bloodhound__set_away' }, ($, e) => onSetAway($, e)).catch(() => ({ deny: 'bloodhound: set_away failed.' }))
   on('tool.call', { tool: TELL }, ($, e) => onTellPack($, e)).catch(() => ({ deny: 'bloodhound: tell_pack failed.' }))
   on('tool.call', { tool: 'Bash' }, ($, e, next) => onGuard($, e, next)).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'PowerShell' }, ($, e, next) => onGuard($, e, next)).catch(($, e, next) => next(e))

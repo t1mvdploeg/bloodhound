@@ -87,6 +87,15 @@ test('done: a pack signs off; a plain session is told no', async () => {
   expect((await done(s.$, 'all good')).text).toContain('Signed off')
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).status).toBe('review')
   expect((await done(setup().$, '')).text).toBe('bloodhound: not a pack session.')
+  // the user names no commit: the one the folder is on is signed off, with the same checks
+  const w = setup({ role: { role: 'pack', run: 'r1', name: 'a' }, packs: { a: { cwd: '/w' } } })
+  w.files['/w/.git/HEAD'] = 'a'.repeat(40)
+  let status = ' M a.ts'
+  Object.assign(w.$, { process: { run: async () => ({ exitCode: 0, stdout: status, stderr: '' }) } })
+  expect((await done(w.$, '')).text).toContain('uncommitted work')
+  status = ''
+  expect((await done(w.$, '')).text).toContain('Signed off')
+  expect(JSON.parse(w.files[`${DIR}/pack/a.json`] as string).signedCommit).toBe('a'.repeat(40))
 })
 
 test('stop: only the alpha; packs are told by sessionId, run cleared, role none', async () => {

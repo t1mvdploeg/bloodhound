@@ -56,7 +56,7 @@ When every part is approved, write `docs/reverse/<topic>/overview.md`: what the 
 
 ## Phase 2: the rebuild
 
-Split the rebuild into build packs (about three big tasks per pack at most) as in the alpha skill: worktree, brief per the alpha skill's brief template, `verify` with the test command from the intake, checkpoints and the normal review. The report is the spec. It is not committed, so a fresh worktree does not have it: each brief gives the absolute paths of the report files in the project root (read-only for the build pack) and names the sections it builds. Every build brief carries this line: "Build from the report (behaviour, interfaces, data shapes); never copy decompiled code." Build packs do not need REA; if one needs a fact the report lacks, it asks via `ask_alpha` and you answer from the report or a short REA check of your own.
+Split the rebuild into build packs (about three big tasks per pack at most) as in the alpha skill: worktree, brief per the alpha skill's brief template, `verify` with the test command from the intake and the normal review. The report is the spec. It is not committed, so a fresh worktree does not have it: each brief gives the absolute paths of the report files in the project root (read-only for the build pack) and names the sections it builds. Every build brief carries this line: "Build from the report (behaviour, interfaces, data shapes); never copy decompiled code." Build packs do not need REA; if one needs a fact the report lacks, it asks via `ask_alpha` and you answer from the report or a short REA check of your own.
 
 ## Finish
 

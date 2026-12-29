@@ -261,3 +261,14 @@ test('pack row and pack pane show before plus usd', () => {
   expect(row.endsWith('$3.00')).toBe(true)
   expect(plain(packLines(v({ role: 'pack', name: 'a', packs: [x] }), t0))).toContain('  spent    $3.00')
 })
+
+test('alpha pane: a screen for the taste stop needs the user and is named as such', () => {
+  const l = plain(alphaLines(v({ packs: [pk('ui', { status: 'waiting', taste: 'asked', question: 'taste: calm blue' })] }), t0))
+  expect(find(l, /^ ▌ui /)).toMatch(/^ ▌ui calm blue +taste$/)
+  expect(find(l, /^ {2}◐ ui /)).toContain('your look')
+})
+
+test('alpha pane: tests only the alpha ran are named', () => {
+  const l = plain(alphaLines(v({ packs: [pk('ui', { status: 'approved', verifyBy: 'alpha' }), pk('b', { status: 'approved' })] }), t0))
+  expect(l.filter((x) => x.includes('tests reported by the alpha'))).toHaveLength(1)
+})

@@ -5,7 +5,8 @@ export const LIMITS: Limits = { noNewAt: 85, pause5hAt: 95, pauseWeekAt: 98, max
 // Aliases, which Claude Code resolves to the latest version, so nothing goes stale.
 export interface Models { build: string; review: string; search: string }
 export const MODELS: Models = { build: 'sonnet', review: 'opus', search: 'haiku' }
-export interface RunFile { id: string; goal: string; createdAt: string; mandate: string; decisions: string[]; criteria: string[]; limits?: Partial<Limits>; maxHeavy?: number; answers?: Record<string, string>; models?: Models; reportCommit?: string }
+export interface RunFile { id: string; goal: string; createdAt: string; mandate: string; decisions: string[]; criteria: string[]; limits?: Partial<Limits>; maxHeavy?: number; answers?: Record<string, string>; models?: Models; reportCommit?: string
+  away?: boolean } // the user said they are away: only then may the alpha judge a look for them
 export interface AlphaFile { sessionName: string; heartbeat: string; contextPct: number | null; usage: { fiveHour: number | null; week: number | null; resetsAt: string | null; at?: string; fiveResetsAt?: string | null; weekResetsAt?: string | null }; cost?: { usd: number | null; before: number; session: string | null }; paused: null | { until: string | null; reason: string; by?: 'five' | 'week' }; notified?: { handover?: boolean; stuck?: string[]; noNew?: boolean; noUsage?: { since: string; told?: boolean } | null; waits?: Record<string, { key: string; since: string; told?: boolean }> } }
 export interface PackFile { name: string; sessionId: string | null; branch: string | null; worktree: string | null; status: PackStatus; contextPct: number | null; lastStep: string; question: string | null; checks: { name: string; ok: boolean }[]; lastFromAlpha: string | null; alphaMessage?: string | null; alphaMessages?: { at: string; text: string }[]; seenAt?: string; blocksInRow: number; totalBlocks: number; usage?: { fiveHour: number | null; week: number | null; at: string }; progressSinceBlock: boolean; userStop: boolean; updatedAt: string
   kind: 'build' | 'research' | 'check'; cwd: string | null; dependsOn: string[]; fields: string[]; report: string | null; lastProgressAt: string
@@ -15,5 +16,10 @@ export interface PackFile { name: string; sessionId: string | null; branch: stri
   model?: string | null; verify?: string | null; evidence?: 'screens' | null
   ports?: number[]; registeredAt?: string // the dev-server ports of the brief; an approval stops what started on them since
   headAtStart?: string | null; pupsAtStart?: number
+  verifyBy?: 'alpha' | null // the alpha runs verify (longer than the mod may wait); else the mod does, at the approval
+  startCommit?: string | null // what a build pack's new worktree started from
+  dirtyAtJoin?: string[] // what lay uncommitted in the folder before a joined session became the pack: not its work
+  tasteScreens?: string[] // full paths of the screen the user is asked to judge; a new alpha finds them here
+  taste?: 'open' | 'asked' | 'approved' | null // the taste stop: one screen first, then the user's yes, then the rest
   cost?: { usd: number | null; pups: number; running: number; models: string[]; before?: number; session?: string | null }; notified?: { canStart?: boolean; howlAt?: string | null; blockedAt?: string | null; handover?: boolean } }
-export interface Verdict { pack: string; approved: boolean; notes: string; commit: string | null; piece: string | null; at: string; round: number; rejections?: number; rejected?: { round: number; commit: string | null; piece: string | null; notes: string }[]; tests?: { commit: string; passed: boolean; summary: string } | null }
+export interface Verdict { pack: string; approved: boolean; notes: string; commit: string | null; piece: string | null; at: string; round: number; rejections?: number; rejected?: { round: number; commit: string | null; piece: string | null; notes: string }[]; tests?: { by?: 'mod' | 'alpha'; commit: string; passed: boolean; summary: string; exitCode?: number; seconds?: number } | null }

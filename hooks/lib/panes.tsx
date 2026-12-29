@@ -119,7 +119,7 @@ export function statusWord(p: PackFile): string {
 // The status word on a pane row: a rejection's reason goes on the detail line, and a narrow pane gets shorter words.
 export function paneWord(p: PackFile, compact: boolean): string {
   switch (p.status) {
-    case 'waiting': return compact ? 'asking' : 'asking alpha'
+    case 'waiting': return p.taste === 'asked' ? 'your look' : compact ? 'asking' : 'asking alpha'
     case 'review': return compact ? 'review' : 'in review'
     case 'rejected': return 'rejected'
     case 'handover': return compact ? 'handover' : 'handing over'
@@ -130,13 +130,13 @@ export function paneWord(p: PackFile, compact: boolean): string {
 // '‖' for paused: the pause emoji is two cells wide and would push the figures out of their column.
 const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '×', approved: '✓', stuck: '!', paused: '‖', planned: '○', pups: '◎', handover: '↻' }
 
-type Need = { name: string; what: string; kind: 'stuck' | 'howl' | 'question' }
+type Need = { name: string; what: string; kind: 'stuck' | 'howl' | 'question' | 'taste' }
 // One line per pack that needs the user: stuck first, then a howl, then a question.
 function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
   return packs.flatMap((p): Need[] => {
     if (p.status === 'stuck') return [{ name: p.name, what: p.rejections >= l.maxRejections ? `rejected ${plural(p.rejections, 'time')}` : 'needs a decision', kind: 'stuck' }]
     if (silent(p, nowMs, l)) return [{ name: p.name, what: `silent ${mins(p.lastProgressAt, nowMs)} min`, kind: 'howl' }]
-    if (p.status === 'waiting' && p.question) return [{ name: p.name, what: p.question, kind: 'question' }]
+    if (p.status === 'waiting' && p.question) return [{ name: p.name, what: p.question.replace(/^taste: /, ''), kind: p.taste === 'asked' ? 'taste' : 'question' }]
     return []
   })
 }
@@ -145,6 +145,7 @@ function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
 function detail(p: PackFile, v: Verdict | undefined, nowMs: number, l: Limits): [string, string][] {
   const parts: [string, string][] = []
   if (p.model) parts.push([model(p.model), K.dim])
+  if (p.verifyBy === 'alpha') parts.push(['tests reported by the alpha', K.mid])
   if (silent(p, nowMs, l)) parts.push([`silent ${mins(p.lastProgressAt, nowMs)}m`, K.mid])
   if (p.status === 'review') parts.push([`round ${(v?.round ?? 0) + 1} · sent ${dur(mins(p.updatedAt, nowMs))} ago`, K.dim])
   else if (p.status === 'rejected') { const n = (p.lastFromAlpha ?? '').split('\n').map((x) => x.trim()).find(Boolean); if (n) parts.push([n, K.dim]) }

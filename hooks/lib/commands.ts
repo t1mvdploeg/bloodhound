@@ -2,9 +2,10 @@ import type { Register } from 'claude-code'
 import { alphaAlive, rollCost, summaryLine } from './rules'
 import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, setCurrentRun, writeAlpha } from './runs'
 import { getRole, setRole } from './role'
-import { claim, esc, liveOwner, onDone, packActivate, tell } from './pack'
+import { claim, esc, liveOwner, me, onDone, packActivate, tell } from './pack'
 import { closePanes, openPanes, statusWord } from './panes'
-import { worktreeBranch } from './git'
+import { worktreeBranch, worktreeHead } from './git'
+import { dirty } from './verify'
 import { stopSession } from './sessions'
 
 type On = Parameters<Register>[0]
@@ -23,6 +24,8 @@ export async function join($: Dollar, args: string): Promise<{ text: string }> {
   const old = await readPack($, run, name)
   if (await liveOwner($, old, run)) return { text: `Pack ${name} is already running in another session.` }
   const pack = old ?? newPack(name) // a registered pack file keeps its kind, fields and report
+  // A joined session often sits in the user's own folder: what lies there uncommitted is theirs, `done` must not ask for it.
+  if (pack.kind === 'build' && !old) pack.dirtyAtJoin = (await dirty($, cwd)) ?? []
   await claim($, run, { ...pack, cwd: pack.cwd ?? cwd }) // the folder lets the mod check the worktree HEAD
   await packActivate($)
   await openPanes($)
@@ -32,7 +35,11 @@ export async function join($: Dollar, args: string): Promise<{ text: string }> {
 }
 
 export async function done($: Dollar, args: string): Promise<{ text: string }> {
-  const r: any = await onDone($, { summary: args.trim() || 'signed off by the user', evidence: 'the user ran bloodhound-done' })
+  // The user names no commit: it is the one the pack's folder is on.
+  const m = await me($)
+  const p = m && (await readPack($, m.run, m.name))
+  const commit = p?.kind === 'build' && p.cwd ? await worktreeHead($, p.cwd) : null
+  const r: any = await onDone($, { ...(commit ? { commit } : {}), summary: args.trim() || 'signed off by the user', evidence: 'the user ran bloodhound-done' })
   return { text: r.result ?? r.deny }
 }
 

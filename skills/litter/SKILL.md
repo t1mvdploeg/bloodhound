@@ -15,6 +15,7 @@ Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skip
 - the subject (a screen, logo, component), as a short slug, for example `landing`;
 - the medium (image, HTML page, working screen, PDF, document), where it is read or used, and whether there is an earlier example it should be like;
 - how many variants: default 3, at most `maxPack` at once (the `Caps:` line of `start_run`);
+- no taste stop here: choosing between the variants is the result, so `answers.taste` says so;
 - what differs between them (for example layout, tone, density). One line per variant.
 
 ## Start

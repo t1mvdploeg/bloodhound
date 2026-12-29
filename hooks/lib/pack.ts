@@ -3,10 +3,11 @@ import type { PackFile } from './types'
 import { alphaAlive, isProgress, rollCost, stopDecision, usageAction } from './rules'
 import { appendLog, currentRun, limitsFor, modelsFor, modifyJson, modifyPack, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, safeId, writePack } from './runs'
 import { getRole, setRole } from './role'
-import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES, SCREEN_RULE } from './prompts'
+import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES, SCREEN_RULE, TASTE_ASKED, TASTE_OPEN } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
+import { absIn, changedFiles, dirty, isAbs } from './verify'
 import { leave, liveSessions } from './sessions'
 import { findingGaps, findingsPath, goodBelow, IMAGE, insideDir } from './check'
 
@@ -99,7 +100,7 @@ export async function compose($: Dollar, e: any, next: any) {
   const verdict = p?.lastFromAlpha ? `\nLast verdict notes from the alpha: ${esc(p.lastFromAlpha)}\n(run ${m.run}, verdict file ${await runDir($, m.run)}/verdicts/${m.name}.json)` : ''
   // The submitted notice waits for the turn to end; this line also reaches a pack that works in one long turn.
   const handover = p?.notified?.handover && HANDOVER_FROM.includes(p.status) ? `\nYour context is filling up. Now, before anything else, write a handover to ${await runDir($, m.run)}/pack/${m.name}-handover.md (state, what is done, what is next), then call the handover tool with that path.` : ''
-  const text = (p?.kind === 'research' ? RESEARCH_RULES : p?.kind === 'check' ? CHECK_RULES.replace('{review}', modelsFor(await readRun($, m.run).catch(() => null)).review) : PACK_RULES) + (p?.evidence === 'screens' ? `\n${SCREEN_RULE}` : '') + verdict + message + (paused ? `\n${PAUSE_LINE}` : '') + handover
+  const text = (p?.kind === 'research' ? RESEARCH_RULES : p?.kind === 'check' ? CHECK_RULES.replace('{review}', modelsFor(await readRun($, m.run).catch(() => null)).review) : PACK_RULES) + (p?.evidence === 'screens' ? `\n${SCREEN_RULE}` : '') + (p?.taste === 'open' ? `\n${TASTE_OPEN}` : p?.taste === 'asked' ? `\n${TASTE_ASKED}` : '') + verdict + message + (paused ? `\n${PAUSE_LINE}` : '') + handover
   return { ...r, sections: [...r.sections, { id: 'bloodhound:pack-rules', text, scope: 'session' }] }
 }
 
@@ -108,6 +109,8 @@ export async function onStop($: Dollar, e: any, next: any) {
   if (!m) return next(e)
   const p = await readPack($, m.run, m.name)
   if (!p) return next(e)
+  // Waiting for the user's eye is no idling, whatever a message in between did to the status.
+  if (p.taste === 'asked') return next(e)
   // Pups wake this session later: a pack waiting for them is working, so no block and no block count.
   const pups = (await $.agent.list().catch(() => [])).some((a: any) => ['pending', 'running', 'waiting'].includes(a.status))
   if (pups) return next(e)
@@ -121,7 +124,9 @@ export async function onStop($: Dollar, e: any, next: any) {
   if (d.kind === 'block') {
     await update($, m, (x) => ({ blocksInRow: x.blocksInRow + 1, totalBlocks: (x.totalBlocks ?? 0) + 1, progressSinceBlock: false }))
     // The gate can say "rejected" before the notes message arrives, so it carries them itself.
-    const notes = p.status === 'rejected' && p.lastFromAlpha ? `\nNotes from the alpha: ${esc(p.lastFromAlpha)}` : ''
+    // The same for a look: the verdict may land while the pack is still ending its turn (live test 0.15.0).
+    const notes = !p.lastFromAlpha ? '' : p.status === 'rejected' ? `\nNotes from the alpha: ${esc(p.lastFromAlpha)}`
+      : p.taste === 'open' ? `\nYour screen was rejected, make a new one. Notes: ${esc(p.lastFromAlpha)}` : p.taste === 'approved' ? '\nYour screen was approved: build the rest.' : ''
     return watching ? next(e) : { ...(await next(e)), block: d.reason + notes }
   }
   if (d.markStuck && p.status !== 'stuck') { // once per stuck episode
@@ -239,9 +244,50 @@ async function checkGaps($: Dollar, p: PackFile): Promise<{ gaps: string[]; evid
   return { gaps, evidence: items.map((i) => i?.evidence).filter((x) => typeof x === 'string') }
 }
 
+// A hunt from before 0.15 may hold a folder relative to the project; from inside the worktree that is the session's own.
+async function folder($: Dollar, p: PackFile): Promise<string | null> {
+  return !p.cwd || isAbs(p.cwd) ? p.cwd : String(await $.session.cwd())
+}
+
+// What git and the session say about a build pack's sign-off, before any model looks at it. A pack without a folder
+// (it cannot be approved either) and one whose start is unknown (bloodhound-join, a hunt from before 0.15) skip what cannot be told.
+async function buildGaps($: Dollar, p: PackFile, e: any): Promise<string[]> {
+  const gaps: string[] = []
+  if (p.taste && p.taste !== 'approved') gaps.push(p.taste === 'asked' ? 'the user has not judged your screen yet: wait for the verdict' : "taste stop: call checkpoint({ piece: 'taste', evidence, screens }) with one screen first")
+  const busy = (await Promise.resolve().then(() => $.agent.list()).catch(() => [])).filter((a: any) => ['pending', 'running'].includes(a.status)).length
+  if (busy) gaps.push(`${busy} pup${busy === 1 ? ' is' : 's are'} still running: wait until ${busy === 1 ? 'it ends' : 'they end'}`)
+  const cwd = await folder($, p)
+  const commit = isFullHash(String(e.commit ?? '')) ? String(e.commit).toLowerCase() : null
+  if (!cwd || !commit) return gaps // a missing or short commit is refused by onDone itself
+  const head = await worktreeHead($, cwd)
+  if (head !== commit) gaps.push(head ? `the worktree is on ${head}, not on the commit you sign off` : `could not read the HEAD of ${cwd}`)
+  const left = (await dirty($, cwd))?.filter((l) => !p.dirtyAtJoin?.includes(l))
+  if (!left) gaps.push(`git status failed in ${cwd}`)
+  else if (left.length) gaps.push(`uncommitted work (yours: commit it, remove it or git-ignore it; not yours: leave it and use ask_alpha): ${left.slice(0, 8).map((l) => esc(l.trim())).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}`)
+  if (p.startCommit && !String(e.noChange ?? '').trim() && (await changedFiles($, cwd, p.startCommit, commit))?.length === 0) gaps.push('nothing changed since the commit you started from: pass noChange with the reason if that is right')
+  return gaps
+}
+
+// Files that never change what a screen shows: images themselves, docs and tests.
+const NO_SCREEN = /\.(?:png|jpe?g|webp|md)$|(?:^|\/)(?:tests?|__tests__|e2e)\/|\.(?:test|spec)\.\w+$/i
+// A changed file newer than a screenshot may show another screen than the one built. Only a warning: the file may not
+// touch the screen at all. The commit time says nothing, screenshots are mostly taken before the commit.
+async function staleScreens($: Dollar, p: PackFile, screens: unknown, commit: unknown): Promise<string> {
+  const cwd = await folder($, p)
+  if (!cwd || !p.startCommit || !Array.isArray(screens) || !screens.length || !isFullHash(String(commit ?? ''))) return ''
+  const at = async (f: string): Promise<number | null> => (await Promise.resolve().then(() => $.fs.stat(absIn(cwd, f))).catch(() => null))?.mtimeMs ?? null
+  const files = ((await changedFiles($, cwd, p.startCommit, String(commit))) ?? []).filter((f) => !NO_SCREEN.test(f)).slice(0, 500)
+  let newest = 0, name = ''
+  for (const f of files) { const t = await at(f); if (t && t > newest) { newest = t; name = f } }
+  const old: string[] = []
+  for (const s of screens) { const t = typeof s === 'string' ? await at(s) : null; if (t && t < newest) old.push(s) }
+  return old.length ? `\nWarning: older than the last change (${esc(name)}): ${old.slice(0, 5).map(esc).join(', ')}` : ''
+}
+
 export async function onDone($: Dollar, e: any) {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
+  if (e.agentId) return { deny: 'bloodhound: a pup does not sign off; report to the pack session that started you.' }
   const p = await readPack($, m.run, m.name)
   // Refused once for a message that arrived after the last prompt; marking it shown lets the next done through.
   // Before the gaps: the message may change what is still missing.
@@ -252,7 +298,7 @@ export async function onDone($: Dollar, e: any) {
   }
   // One list of gaps; later checks append here.
   const gaps = p?.kind === 'research' ? await researchGaps($, p) : []
-  if (p?.kind === 'build') gaps.push(...testGaps(p, e.tests, e.commit ? String(e.commit) : null))
+  if (p?.kind === 'build') gaps.push(...testGaps(p, e.tests, e.commit ? String(e.commit) : null), ...(await buildGaps($, p, e)))
   const found = p?.kind === 'check' ? await checkGaps($, p) : null
   if (found) gaps.push(...found.gaps)
   // Screenshots come from the findings; a clean flow passes them with done, so a green qa flow still shows proof.
@@ -269,14 +315,14 @@ export async function onDone($: Dollar, e: any) {
   if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
   await update($, m, () => ({ status: 'review', blocksInRow: 0, question: null, signedCommit: e.commit ? String(e.commit) : null }))
   await logEvent($, m, `signed off (commit ${e.commit ? oneLine(String(e.commit)) : 'none'})`)
-  await tellSignOff($, m, p, e)
+  await tellSignOff($, m, p, e, p?.evidence === 'screens' && p.kind === 'build' ? await staleScreens($, p, e.screens, e.commit) : '')
   return { result: 'Signed off. Stop here; the alpha will review.' }
 }
 
-async function tellSignOff($: Dollar, m: Me, p: PackFile | null, e: any): Promise<void> {
+async function tellSignOff($: Dollar, m: Me, p: PackFile | null, e: any, warning: string): Promise<void> {
   const commit = e.commit ? `\nCommit: ${esc(e.commit)}` : ''
   const base = p?.baseline ? `\nBaseline: ${esc(p.baseline.command)} → ${esc(p.baseline.summary)}` : ''
-  await tell($, m, `[bloodhound] ${m.name} signed off for review.\nSummary: ${esc(e.summary)}\nEvidence: ${esc(e.evidence)}${commit}${base}`)
+  await tell($, m, `[bloodhound] ${m.name} signed off for review.\nSummary: ${esc(e.summary)}\nEvidence: ${esc(e.evidence)}${commit}${base}${p?.kind === 'build' && String(e.noChange ?? '').trim() ? `\nNo change: ${esc(e.noChange)}` : ''}${warning}`)
 }
 
 // A build pack names the commit it signs off, so the verdict can pin it. (The user's bloodhound-done command calls onDone directly.)
@@ -289,7 +335,7 @@ export async function onDoneTool($: Dollar, e: any): Res {
   return (await lacksCommit($, e)) ? NEEDS_COMMIT : onDone($, e)
 }
 
-// A checkpoint is a mid-work review: the status stays, so the gate stays closed.
+// A checkpoint is a line in the log: the status stays, the alpha is not woken. Only `taste` waits, for the user's eye.
 export async function onCheckpoint($: Dollar, e: any): Res {
   const m = await me($)
   if (!m) return { deny: 'bloodhound: not a pack session.' }
@@ -302,9 +348,23 @@ export async function onCheckpoint($: Dollar, e: any): Res {
   }
   if (await lacksCommit($, { ...e, commit })) return NEEDS_COMMIT
   if (commit && !isFullHash(commit)) return { deny: BAD_COMMIT }
-  await logEvent($, m, `checkpoint: ${oneLine(String(e.piece ?? ''))}`)
-  await tell($, m, `[bloodhound] checkpoint from ${m.name}: ${esc(e.piece)}\nCommit: ${esc(commit || '-')}\nEvidence: ${esc(e.evidence)}`)
-  return { result: 'Checkpoint sent. Keep working; the alpha answers with a short verdict.' }
+  if (String(e.piece ?? '').trim().toLowerCase() === 'taste') return onTaste($, m, e)
+  await logEvent($, m, `checkpoint: ${oneLine(String(e.piece ?? ''))}${commit ? ` (commit ${commit.slice(0, 12)})` : ''}`)
+  return { result: 'Logged. Nobody answers a checkpoint: keep working. In doubt, use ask_alpha.' }
+}
+
+async function onTaste($: Dollar, m: Me, e: any): Res {
+  const p = await readPack($, m.run, m.name)
+  if (!p?.taste) return { deny: 'bloodhound: this pack has no taste stop; go on with your brief.' }
+  if (p.taste === 'approved') return { deny: 'bloodhound: the look is approved already; go on with your brief.' }
+  const gaps = await screenGaps($, { ...p, evidence: 'screens' }, e.screens)
+  if (gaps.length) return { deny: `bloodhound: the user needs to see it: ${gaps.join('; ')}. Pass screens.` }
+  const root = (await folder($, p)) ?? String(await $.session.cwd())
+  const screens: string[] = e.screens.map((x: string) => absIn(root, x))
+  await update($, m, () => ({ tasteScreens: screens, taste: 'asked', status: 'waiting', blocksInRow: 0, question: `taste: ${String(e.evidence ?? '')}` }))
+  await logEvent($, m, `taste: ${oneLine(screens.join(', '))}`)
+  await tell($, m, `[bloodhound] taste from ${m.name}: show the user this screen before the rest is built.\nScreens: ${screens.map(esc).join(', ')}\nEvidence: ${esc(e.evidence)}`)
+  return { result: 'Sent. Stop here and change nothing; the verdict wakes you.' }
 }
 
 export async function onBaseline($: Dollar, e: any): Res {
@@ -383,6 +443,7 @@ export async function onGate($: Dollar, e: any, next: any) {
     return ok || (abs && flat(abs) === handover)
       ? next(e) : { deny: 'bloodhound: a check pack only writes its report folder' }
   }
+  if (isWrite && p?.taste === 'asked' && String(e.file_path ?? '').split(String.fromCharCode(92)).join('/') !== `${await runDir($, m!.run)}/pack/${m!.name}-handover.md`) return { deny: 'bloodhound: the user is looking at your screen; change nothing until the verdict.' }
   return isWrite && p && p.kind === 'build' && !p.baseline ? { deny: 'bloodhound: record the test baseline first with the baseline tool.' } : next(e)
 }
 
@@ -419,8 +480,8 @@ export async function onSubmit($: Dollar, e: any, next: any) {
     await update($, m, (p) => {
       const fresh = !!v && Date.parse(v.at) > Date.parse(p.lastProgressAt)
       // rejections and the pinned commit are repaired from the verdict file too, in case a stale pack write lost them.
-      const set: Partial<PackFile> = fresh ? { lastFromAlpha: v.notes, ...(v.piece ? {} : { status: v.approved ? 'approved' : 'rejected', rejections: Math.max(p.rejections, v.rejections ?? 0), ...(v.approved ? { pinned: v.commit ?? p.pinned } : {}) }) }
-        : ['waiting', 'paused', 'stuck'].includes(p.status) ? { status: 'working' } : {}
+      const set: Partial<PackFile> = fresh ? { lastFromAlpha: v.notes, ...(v.piece ? (v.piece === 'taste' && p.taste === 'asked' ? { taste: v.approved ? 'approved' as const : 'open' as const, status: 'working' as const, question: null } : {}) : { status: v.approved ? 'approved' : 'rejected', rejections: Math.max(p.rejections, v.rejections ?? 0), ...(v.approved ? { pinned: v.commit ?? p.pinned } : {}) }) }
+        : ['waiting', 'paused', 'stuck'].includes(p.status) && p.taste !== 'asked' ? { status: 'working' } : {}
       // Any word from the alpha restarts the block counts.
       return { ...set, blocksInRow: 0, totalBlocks: 0, progressSinceBlock: false, lastProgressAt: new Date().toISOString() }
     })
@@ -548,8 +609,8 @@ export async function packActivate($: Dollar): Promise<void> {
   const m = await me($)
   if (!m) return
   await $.tool.register({ name: 'ask_alpha', description: 'Ask the alpha session a question, then stop and wait for the answer.', inputSchema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] }, isDeferred: false })
-  await $.tool.register({ name: 'done', description: 'Sign off your work for review by the alpha. A build pack passes the commit it signs off.', inputSchema: { type: 'object', properties: { summary: { type: 'string' }, evidence: { type: 'string' }, commit: { type: 'string' }, screens: { type: 'array', items: { type: 'string' }, description: 'Screenshot paths, when the pack needs them as evidence.' }, tests: { type: 'object', description: 'Your own test run of the verify command, when the pack has one.', properties: { command: { type: 'string' }, commit: { type: 'string' }, passed: { type: 'boolean' }, summary: { type: 'string' } }, required: ['command', 'commit', 'passed', 'summary'] } }, required: ['summary', 'evidence'] }, isDeferred: false })
-  await $.tool.register({ name: 'checkpoint', description: 'Report a finished piece of the brief for a short check by the alpha, then keep working.', inputSchema: { type: 'object', properties: { piece: { type: 'string' }, commit: { type: 'string' }, evidence: { type: 'string' } }, required: ['piece', 'evidence'] }, isDeferred: false })
+  await $.tool.register({ name: 'done', description: 'Sign off your work for review by the alpha. A build pack passes the commit it signs off.', inputSchema: { type: 'object', properties: { summary: { type: 'string' }, evidence: { type: 'string' }, commit: { type: 'string' }, screens: { type: 'array', items: { type: 'string' }, description: 'Screenshot paths, when the pack needs them as evidence.' }, noChange: { type: 'string', description: 'Only when no file had to change: the reason.' }, tests: { type: 'object', description: 'Your own test run of the verify command, when the pack has one.', properties: { command: { type: 'string' }, commit: { type: 'string' }, passed: { type: 'boolean' }, summary: { type: 'string' } }, required: ['command', 'commit', 'passed', 'summary'] } }, required: ['summary', 'evidence'] }, isDeferred: false })
+  await $.tool.register({ name: 'checkpoint', description: 'Log a finished piece of the brief, then keep working; nobody answers. With piece "taste" (only for a pack with a taste stop) the user judges the screens first.', inputSchema: { type: 'object', properties: { piece: { type: 'string' }, commit: { type: 'string' }, evidence: { type: 'string' }, screens: { type: 'array', items: { type: 'string' }, description: 'Screenshot paths, for piece "taste".' } }, required: ['piece', 'evidence'] }, isDeferred: false })
   await $.tool.register({ name: 'baseline', description: 'Record the test baseline of a build pack before you change any file: the command you ran and a one-line summary of the result.', inputSchema: { type: 'object', properties: { command: { type: 'string' }, summary: { type: 'string' } }, required: ['command', 'summary'] }, isDeferred: false })
   await $.tool.register({ name: 'handover', description: 'After you wrote the handover file the alpha asked for: pass its path. A fresh session takes over.', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }, isDeferred: false })
   const sessionId: string = await $.session.id()

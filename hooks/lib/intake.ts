@@ -6,6 +6,7 @@ export const QUESTIONS = {
   weight: 'How heavy may it be: packs x pups, and which models?',
   reviewPups: 'May review pups run: one final review of everything at the end (recommended), also two per pack for risky work, or none?',
   autostart: 'May a dependent pack start by itself once its dependency is approved, and is the user away?',
+  taste: 'Does anything get a new look, and must the user see one screen of it before a pack builds the rest? (Nothing visible in this hunt: "Not asked, nothing visible".)',
   workplace: 'Where do the packs work, and what is the git state (worktrees, uncommitted work, no git)?',
 } as const
 

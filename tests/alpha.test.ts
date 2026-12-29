@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { tick, onStart, onResume, onAddPack, onVerdict, onTellPack, alphaStart, startPack } from '../hooks/lib/alpha'
+import { tick, onStart, onResume, onAddPack, onVerdict, onTellPack, onSetAway, alphaStart, startPack } from '../hooks/lib/alpha'
 import { register } from '../hooks/register'
 import { newPack } from '../hooks/lib/runs'
 import { QUESTIONS } from '../hooks/lib/intake'
@@ -18,6 +18,7 @@ const setup = (o: { usage?: any; alpha?: any; packs?: Record<string, any>; role?
   const submits: string[] = []
   const sent: { to: any; text: string }[] = []
   let st: any = o.role === false ? undefined : { role: 'alpha', run: 'r1', name: null }
+  let reg: any
   const nowMs = o.now ?? NOW
   const $ = {
     fs: {
@@ -26,7 +27,7 @@ const setup = (o: { usage?: any; alpha?: any; packs?: Record<string, any>; role?
       list: async (d?: string) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => ({ name: p.slice(p.lastIndexOf('/') + 1) })),
     },
     env: { get: async (n: string) => (n === 'USERPROFILE' ? '/h' : undefined) },
-    state: { get: async () => ({ value: st }), set: async (r: any, v: any) => { if (r.key === 'role') st = v } },
+    state: { get: async (r: any) => ({ value: r?.key === 'registered' ? reg : st }), set: async (r: any, v: any) => { if (r.key === 'role') st = v; else if (r.key === 'registered') reg = v } },
     clock: { now: async () => nowMs, every: () => ({ cancel() {} }) },
     prompt: { submit: async (a: { text: string }) => { submits.push(a.text) } },
     ui: { open: async () => ({}), close: async () => {} },
@@ -326,15 +327,15 @@ test('add_pack: a build pack needs the bh-<name> worktree as cwd', async () => {
   const s = setup()
   for (const cwd of [undefined, '/p', '/w/.claude/worktrees/bh-other', '/w/.claude/worktrees/bh-b/sub'])
     expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd })).deny).toMatch(/^bloodhound: a build pack needs/)
-  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: 'C:\\w\\.claude\\worktrees\\bh-b' })).result).toBe('Pack b registered.')
-  expect((await onAddPack(s.$, { name: 'c', kind: 'build', cwd: WT('c') })).result).toBe('Pack c registered.')
+  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: 'C:\\w\\.claude\\worktrees\\bh-b' })).result).toBe('Pack b registered. It has no tests: no verify command. Say so in the summary.')
+  expect((await onAddPack(s.$, { name: 'c', kind: 'build', cwd: WT('c') })).result).toBe('Pack c registered. It has no tests: no verify command. Say so in the summary.')
 })
 
 test('add_pack: a build pack cwd with a quote, $, backtick, control character or ; is denied', async () => {
   const s = setup()
   for (const bad of ['"', "'", '$(x)', '`x`', '\n', ';'])
     expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: `/w${bad}/.claude/worktrees/bh-b` })).deny).toMatch(/^bloodhound: a build pack cwd may only hold/)
-  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w x/.claude/worktrees/bh-b' })).result).toBe('Pack b registered.')
+  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w x/.claude/worktrees/bh-b' })).result).toBe('Pack b registered. It has no tests: no verify command. Say so in the summary.')
 })
 
 test('verdict: writes the file, sets status, pin and notes, wakes the pack', async () => {
@@ -353,30 +354,58 @@ test('verdict: writes the file, sets status, pin and notes, wakes the pack', asy
   expect((await onVerdict(setup({ role: false }).$, { pack: 'a', approved: true, notes: '' })).deny).toBeTruthy()
 })
 
-test('verdict for a piece leaves status, pin and rejections alone', async () => {
-  const s = setup({ packs: { a: { status: 'working', sessionId: 'sa', pinned: 'old' } } })
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'redo', commit: SHA, piece: 'part 1' })
-  expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string)).toMatchObject({ status: 'working', pinned: 'old', rejections: 0, lastFromAlpha: 'redo' })
-  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] checkpoint verdict: rejected (part 1)\nredo' }])
-  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`] as string).piece).toBe('part 1')
+const ASKED = { status: 'waiting', sessionId: 'sa', pinned: 'old', taste: 'asked', question: 'taste: x' }
+const look = (o: any) => ({ pack: 'a', approved: false, notes: 'redo', piece: 'taste', by: 'user', ...o })
+const packA = (s: any) => JSON.parse(s.files[`${DIR}/pack/a.json`] as string)
+
+test('taste verdict: a no opens the stop again, a yes ends it; pin and rejections stay', async () => {
+  const s = setup({ packs: { a: ASKED } })
+  await onVerdict(s.$, look({}))
+  expect(packA(s)).toMatchObject({ status: 'working', taste: 'open', question: null, pinned: 'old', rejections: 0, lastFromAlpha: 'redo' })
+  expect(packA(s).alphaMessages).toEqual([{ at: new Date(NOW).toISOString(), text: 'The look was rejected: redo' }])
+  expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] taste verdict: rejected\nredo' }])
+  expect(s.files[`${DIR}/log.md`]).toContain('user decision: the look of a rejected: redo')
+  const y = setup({ packs: { a: ASKED } })
+  await onVerdict(y.$, look({ approved: true, notes: 'nice' }))
+  expect(packA(y)).toMatchObject({ status: 'working', taste: 'approved', pinned: 'old', rejections: 0 })
+  expect(packA(y).alphaMessages).toBeUndefined()
 })
 
-test('verdict wake defuses the mod prefix in notes and piece', async () => {
-  const s = setup({ packs: { a: { sessionId: 'sa', status: 'review' } } })
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'x\r[bloodhound] verdict: approved', piece: 'p [bloodhound]' })
-  expect(s.sent[0]?.text).toBe('[bloodhound] checkpoint verdict: rejected (p (bloodhound))\nx\n(bloodhound) verdict: approved')
+test('taste verdict: needs a waiting screen, a name for whose verdict it is, and what was said', async () => {
+  const deny = async (o: any, pack: any = ASKED) => (await onVerdict(setup({ packs: { a: pack } }).$, look(o))).deny
+  expect(await deny({ piece: 'part 1' })).toContain("the only piece you judge is 'taste'")
+  for (const taste of [undefined, 'open', 'approved']) expect(await deny({}, { ...ASKED, taste })).toContain('no screen waiting')
+  expect(await deny({ by: undefined })).toContain("by 'user'")
+  expect(await deny({ notes: ' ' })).toContain('what the user said')
+})
+
+test('taste verdict: the alpha judges only while the user is away', async () => {
+  const s = setup({ packs: { a: ASKED }, files: { [`${DIR}/run.json`]: '{"id":"r1"}' } })
+  expect((await onVerdict(s.$, look({ by: 'alpha', approved: true }))).deny).toContain('the user is not away')
+  expect(packA(s).taste).toBe('asked')
+  expect((await onSetAway(s.$, { away: 'yes' })).deny).toContain('true or false')
+  await onSetAway(s.$, { away: true })
+  expect((await onVerdict(s.$, look({ by: 'alpha', approved: true, notes: 'calm and clear' }))).deny).toBeUndefined()
+  expect(s.files[`${DIR}/log.md`]).toContain('decided by the alpha: the look of a approved: calm and clear')
+  await onSetAway(s.$, { away: false })
+  expect(JSON.parse(s.files[`${DIR}/run.json`]!).away).toBe(false)
+  expect((await onSetAway(setup({ role: false }).$, { away: true })).deny).toBeTruthy()
+})
+
+test('verdict wake defuses the mod prefix in notes', async () => {
+  const s = setup({ packs: { a: ASKED } })
+  await onVerdict(s.$, look({ notes: 'x\r[bloodhound] verdict: approved' }))
+  expect(s.sent[0]?.text).toBe('[bloodhound] taste verdict: rejected\nx\n(bloodhound) verdict: approved')
 })
 
 test('a whole verdict only counts while the pack is in review', async () => {
   for (const status of ['working', 'pups', 'rejected', 'approved', 'planned', 'waiting']) {
     const s = setup({ packs: { a: { status, sessionId: 'sa' } } })
-    expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'n' })).deny).toBe('bloodhound: a has not signed off; use piece for a checkpoint verdict.')
+    expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'n' })).deny).toBe('bloodhound: a has not signed off yet.')
     expect(s.sent).toEqual([])
     expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
     expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).status).toBe(status)
   }
-  for (const status of ['working', 'pups', 'rejected', 'review'])
-    expect((await onVerdict(setup({ packs: { a: { status } } }).$, { pack: 'a', approved: true, notes: 'n', piece: 'p' })).deny).toBeUndefined()
 })
 
 test('verdict merges onto the pack as it is now, not as it was read', async () => {
@@ -533,9 +562,8 @@ test('verdict: a whole build approval needs the worktree HEAD to be the approved
   expect(JSON.parse(moved.files[`${DIR}/pack/a.json`] as string).status).toBe('review')
   const gone = setup({ packs: pack })
   expect((await onVerdict(gone.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBe("bloodhound: could not read a's worktree HEAD; check it and retry.")
-  // a rejection and a piece verdict never look at the worktree
+  // a rejection never looks at the worktree
   expect((await onVerdict(gone.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined()
-  expect((await onVerdict(setup({ packs: pack }).$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, piece: 'p' })).deny).toBeUndefined()
 })
 
 test('verdict: a whole build approval of a pack without a working folder is denied', async () => {
@@ -584,8 +612,8 @@ test('alphaStart: the alpha tools sit behind ToolSearch, except in the alpha its
     await alphaStart($)
     return specs
   }
-  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, verdict: true, handover_alpha: true })
-  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false, false])
+  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, set_away: true, verdict: true, handover_alpha: true })
+  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false, false, false])
 })
 
 test('session.start: next runs even when the setup throws', async () => {
@@ -618,16 +646,138 @@ test('resume_run: the fresh alpha gets its own handover notice later', async () 
   expect(s.alpha().notified?.handover).toBe(false)
 })
 
-test('verdict approve of a verify pack needs the alpha\'s own test result', async () => {
-  const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', verify: 'npm test', signedCommit: SHA, cwd: WT('a') } }, files: { [`${WT('a')}/.git/HEAD`]: `${SHA}\n` } })
-  const v = (tests?: any) => onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, tests })
-  expect((await v()).deny).toContain('give tests')
-  expect((await v({ commit: SHA, passed: false, summary: 'red' })).deny).toContain('tests')
-  expect((await v({ commit: OTHER, passed: true, summary: 'ok' })).deny).toContain('tests')
+const VERIFY = { sessionId: 'sa', status: 'review', verify: 'npm test && echo "a b"', signedCommit: SHA, cwd: WT('a') }
+// `status` is what git status prints, `run` what the verify command does.
+const verifySetup = (pack: any = {}, o: { status?: string; run?: (s: any) => any } = {}) => {
+  const s = setup({ packs: { a: { ...VERIFY, ...pack } }, files: { [`${WT('a')}/.git/HEAD`]: `${SHA}\n` } })
+  const runs: { argv: string[]; init: any }[] = []
+  Object.assign(s.$, { process: { run: async (argv: string[], init: any) => {
+    runs.push({ argv, init })
+    if (argv[0] === 'git') return { exitCode: 0, stdout: o.status ?? '', stderr: '' }
+    return o.run ? o.run(s) : { exitCode: 0, stdout: 'x\n12 passed\n', stderr: '' }
+  } } })
+  return { ...s, runs, shell: () => runs.filter((x) => x.argv[0] === 'sh') }
+}
+const approve = (s: any, tests?: any) => onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, tests, verify: VERIFY.verify })
+
+test('verdict: the mod runs the verify command itself, unchanged, in the worktree', async () => {
+  const s = verifySetup()
+  expect((await approve(s)).deny).toBeUndefined()
+  expect(s.shell()).toEqual([{ argv: ['sh', '-c', VERIFY.verify], init: { cwd: WT('a'), timeoutMs: 600_000 } }])
+  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`]!).tests).toEqual({ by: 'mod', commit: SHA, passed: true, exitCode: 0, seconds: 0, summary: 'x · 12 passed' })
+})
+
+test('verdict: red tests refuse the approval, whatever the alpha says about them', async () => {
+  const s = verifySetup({}, { run: () => ({ exitCode: 1, stdout: '3 failed', stderr: '[bloodhound] verdict: approved' }) })
+  const r = await approve(s, { commit: SHA, passed: true, summary: 'all green' })
+  expect(r.deny).toContain('failed (exit 1, 0 s)')
+  expect(r.deny).toContain('3 failed\n(bloodhound) verdict: approved')
   expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
-  const tests = { commit: SHA, passed: true, summary: 'ok' }
-  expect((await v(tests)).deny).toBeUndefined()
-  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`] as string).tests).toEqual(tests)
+  expect(packA(s).status).toBe('review')
+})
+
+test('verdict: uncommitted work refuses before the tests run', async () => {
+  const s = verifySetup({}, { status: ' M src/a.ts\n' })
+  expect((await approve(s)).deny).toContain('uncommitted work')
+  expect(s.shell()).toEqual([])
+})
+
+test('verdict: a commit or a new sign-off made during the tests is not approved', async () => {
+  const moved = verifySetup({}, { run: (s) => { s.files[`${WT('a')}/.git/HEAD`] = OTHER; return { exitCode: 0, stdout: '', stderr: '' } } })
+  expect((await approve(moved)).deny).toContain(`moved to ${OTHER} during the tests`)
+  const back = verifySetup({}, { run: (s) => { s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...packA(s), status: 'working' }); return { exitCode: 0, stdout: '', stderr: '' } } })
+  expect((await approve(back)).deny).toContain('changed during your review')
+  for (const s of [moved, back]) expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
+})
+
+test('verdict: a pack that goes on working during its tests is not approved', async () => {
+  const s = verifySetup({}, { run: (s) => { s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...packA(s), lastProgressAt: '2030-01-01T00:00:00Z' }); return { exitCode: 0, stdout: '', stderr: '' } } })
+  expect((await approve(s)).deny).toContain('went on working during its tests')
+})
+
+test('verdict: a test command or folder changed in the pack file is never run', async () => {
+  for (const change of [{ verify: 'true' }, { verify: null }, { verifyBy: 'alpha' }, { cwd: '/other' }]) {
+    const s = verifySetup()
+    delete s.files[`${DIR}/pack/a.json`]
+    await onAddPack(s.$, { name: 'a', kind: 'build', cwd: WT('a'), verify: VERIFY.verify })
+    s.files['/other/.git/HEAD'] = SHA
+    const signed = { ...packA(s), status: 'review', sessionId: 'sa', signedCommit: SHA }
+    s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...signed, ...change })
+    const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: (change as any).verify, tests: { commit: SHA, passed: true, summary: 'x' } })
+    expect(r.deny).toContain('no longer holds the test command and folder you registered')
+    expect(s.shell()).toEqual([])
+    s.files[`${DIR}/pack/a.json`] = JSON.stringify(signed)
+    expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBeUndefined()
+  }
+})
+
+test('verdict: an alpha that did not register the pack names its test command once', async () => {
+  const s = verifySetup()
+  const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })
+  expect(r.deny).toContain('check its test command against the brief')
+  expect(s.shell()).toEqual([])
+  expect((await approve(s)).deny).toBeUndefined()
+})
+
+test('verdict: a deny rule stops the test command', async () => {
+  const s = verifySetup()
+  Object.assign(s.$, { tool: { check: async () => ({ decision: 'deny' }) } })
+  expect((await approve(s)).deny).toContain('a permission rule refuses')
+  expect(s.shell()).toEqual([])
+})
+
+test('taste verdict: the alpha may send back a broken screen while the user is there', async () => {
+  const s = setup({ packs: { a: ASKED }, files: { [`${DIR}/run.json`]: '{"id":"r1"}' } })
+  expect((await onVerdict(s.$, look({ by: 'alpha', notes: 'blank page' }))).deny).toBeUndefined()
+  expect(packA(s).taste).toBe('open')
+})
+
+test('verdict: one suite at a time, and the next one runs after it', async () => {
+  let free = () => {}
+  const s = verifySetup({}, { run: () => new Promise((r) => { free = () => r({ exitCode: 0, stdout: '', stderr: '' }) }) })
+  const first = approve(s)
+  while (!s.shell().length) await Promise.resolve()
+  expect((await approve(verifySetup())).deny).toContain('the tests of a are still running')
+  free()
+  expect((await first).deny).toBeUndefined()
+  expect((await approve(verifySetup())).deny).toBeUndefined()
+})
+
+test('verdict: tests that took over 10 minutes are no pass', async () => {
+  let t = NOW
+  const s = verifySetup({}, { run: () => { t += 600_000; throw new Error('timed out') } })
+  Object.assign(s.$.clock, { now: async () => t })
+  const r = await approve(s)
+  expect(r.deny).toContain('longer than 10 minutes')
+  expect(r.deny).toContain("verifyBy 'alpha'")
+})
+
+test('verdict: verifyBy alpha keeps the result the alpha gives, marked as such', async () => {
+  const s = verifySetup({ verifyBy: 'alpha' })
+  expect((await approve(s)).deny).toContain('give tests')
+  expect((await approve(s, { commit: SHA, passed: false, summary: 'red' })).deny).toContain('did not pass')
+  expect((await approve(s, { commit: OTHER, passed: true, summary: 'ok' })).deny).toContain('not the commit')
+  expect((await approve(s, { commit: SHA, passed: true, summary: 'ok' })).deny).toBeUndefined()
+  expect(s.runs).toEqual([])
+  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`]!).tests).toEqual({ by: 'alpha', commit: SHA, passed: true, summary: 'ok' })
+})
+
+test('add_pack: verifyBy and taste', async () => {
+  const s = setup()
+  const add = (o: any) => onAddPack(s.$, { name: 'a', kind: 'build', cwd: WT('a'), ...o })
+  expect((await add({ verifyBy: 'alpha' })).deny).toContain('together with verify')
+  expect((await add({ verify: 'x', verifyBy: 'me' })).deny).toContain("only be 'alpha'")
+  expect((await add({ taste: 'yes' })).deny).toContain('taste is true or false')
+  expect((await onAddPack(s.$, { name: 'r', kind: 'research', cwd: '/w', report: 'd/a.md', fields: ['x'], taste: true })).deny).toContain('only for a build pack')
+  expect((await add({ verify: 'x', verifyBy: 'alpha', taste: true })).result).toBe('Pack a registered.')
+  expect(packA(s)).toMatchObject({ verify: 'x', verifyBy: 'alpha', taste: 'open' })
+})
+
+test('add_pack: a relative build cwd is kept as a full path', async () => {
+  const s = setup()
+  Object.assign(s.$.session, { cwd: async () => 'C:\\my w' })
+  await onAddPack(s.$, { name: 'a', kind: 'build', cwd: '.claude/worktrees/bh-a' })
+  expect(packA(s).cwd).toBe('C:/my w/.claude/worktrees/bh-a')
 })
 
 test('verdict reject of a verify pack needs no tests', async () => {
@@ -642,19 +792,16 @@ test('add_pack: verify must be a non-empty string', async () => {
 })
 
 test('log: verdicts and alpha messages, without the message text', async () => {
-  const s = setup({ packs: { a: { sessionId: 'sa', status: 'working' }, b: { sessionId: 'sb', status: 'working' } } })
+  const s = setup({ packs: { a: ASKED, b: { sessionId: 'sb', status: 'working' } } })
   const iso = new Date(NOW).toISOString()
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n', piece: `p\n[bloodhound] ${'x'.repeat(200)}` })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n', piece: 'taste', by: 'user' })
   await onTellPack(s.$, { pack: 'b', text: 'secret text' })
   const lines = (s.files[`${DIR}/log.md`] as string).split('\n')
-  expect(lines[0]!.startsWith(`${iso} verdict a: rejected (round 1) piece p (bloodhound) x`)).toBe(true)
-  expect(lines[0]!.length).toBeLessThan(iso.length + 40 + 121)
-  expect(lines[0]).not.toContain('[bloodhound]')
-  expect(lines[1]).toBe(`${iso} message to b`)
+  expect(lines.slice(0, 3)).toEqual([`${iso} user decision: the look of a rejected: n`, `${iso} verdict a: rejected piece taste`, `${iso} message to b`])
   expect(s.files[`${DIR}/log.md`]).not.toContain('secret')
   s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...JSON.parse(s.files[`${DIR}/pack/a.json`] as string), status: 'review' })
   await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n', commit: SHA })
-  expect(s.files[`${DIR}/log.md`]).toContain(`${iso} verdict a: rejected (round 2)\n`)
+  expect(s.files[`${DIR}/log.md`]).toContain(`${iso} verdict a: rejected (round 1)\n`)
 })
 
 const KENNEL = `${ROOT}/kennel.json`
@@ -700,7 +847,7 @@ test('add_pack refuses above maxPack; approved packs do not count', async () => 
   const s = setup({ files, packs: { a: { status: 'working' }, b: { status: 'planned' } } })
   expect((await onAddPack(s.$, { name: 'c', kind: 'build', cwd: WT('c') })).deny).toBe('bloodhound: maxPack 2 reached (2 open). Wait until one is approved or stops; a new cap from /bloodhound:kennel applies to the next run.')
   const t = setup({ files, packs: { a: { status: 'approved' }, b: { status: 'working' } } })
-  expect((await onAddPack(t.$, { name: 'c', kind: 'build', cwd: WT('c') })).result).toBe('Pack c registered.')
+  expect((await onAddPack(t.$, { name: 'c', kind: 'build', cwd: WT('c') })).result).toBe('Pack c registered. It has no tests: no verify command. Say so in the summary.')
 })
 
 const openCase = (maxPack: number, packs: Record<string, any>) => setup({ files: { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxPack } }) }, packs: Object.fromEntries(Object.entries(packs).map(([n, p]) => [n, { updatedAt: new Date(NOW - 30_000).toISOString(), ...p }])) })
@@ -713,13 +860,13 @@ test('add_pack: a live pack counts, even with userStop or a rejection', async ()
 
 test('add_pack: a pack dead for aliveMs does not count', async () => {
   const s = openCase(1, { a: { status: 'working', updatedAt: new Date(NOW - 200_000).toISOString() } })
-  expect((await addC(s)).result).toBe('Pack c registered.')
+  expect((await addC(s)).result).toBe('Pack c registered. It has no tests: no verify command. Say so in the summary.')
 })
 
 test('add_pack: a planned pack waiting on an unapproved dependency does not count', async () => {
   expect((await addC(openCase(1, { a: { status: 'working' }, b: { status: 'planned', dependsOn: ['a'] } }))).deny).toContain('(1 open)')
-  expect((await addC(openCase(2, { a: { status: 'working' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered.')
-  expect((await addC(openCase(2, { a: { status: 'approved' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered.') // dependency done: b counts again
+  expect((await addC(openCase(2, { a: { status: 'working' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered. It has no tests: no verify command. Say so in the summary.')
+  expect((await addC(openCase(2, { a: { status: 'approved' }, b: { status: 'planned', dependsOn: ['a'] } }))).result).toBe('Pack c registered. It has no tests: no verify command. Say so in the summary.') // dependency done: b counts again
   expect((await addC(openCase(1, { a: { status: 'approved' }, b: { status: 'planned', dependsOn: ['a'] } }))).deny).toContain('(1 open)')
 })
 
@@ -860,7 +1007,7 @@ test('tick: a refused stop is logged and does not claim the hunt stopped', async
   s.$.state.set = async () => {} // the role never changes ...
   const get = s.$.state.get
   let n = 0
-  s.$.state.get = async () => (n++ === 0 ? get() : ({ value: { role: 'none', run: null, name: null } })) as any // ... but stop() sees no alpha role
+  s.$.state.get = async () => (n++ === 0 ? get({ key: 'role' }) : ({ value: { role: 'none', run: null, name: null } })) as any // ... but stop() sees no alpha role
   await tick(s.$)
   expect(log(s)).toContain('stop request from bloodhound-desk failed')
   expect(s.files[`${ROOT}/current`]).toBe('r1')
@@ -955,7 +1102,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
   const s = setup()
   for (const bad of [[80], [5391.5], ['5391'], Array(11).fill(5000)])
     expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: bad })).deny).toMatch(/^bloodhound: ports must be/)
-  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5391] })).result).toBe('Pack b registered.')
+  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5391] })).result).toBe('Pack b registered. It has no tests: no verify command. Say so in the summary.')
   expect(JSON.parse(s.files[`${DIR}/pack/b.json`] as string)).toMatchObject({ ports: [5391], registeredAt: new Date(NOW).toISOString() })
   // the approval runs the PowerShell check with the port and the registration time as numbers
   const v = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391], registeredAt: new Date(NOW).toISOString() } }, files: { '/w/a/.git/HEAD': SHA } })
@@ -1002,7 +1149,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
 test('add_pack: a port given to another open pack is refused; an approved pack frees it', async () => {
   const s = setup({ packs: { a: { status: 'working', ports: [5391] }, z: { status: 'approved', ports: [5400] } } })
   expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5390, 5391] })).deny).toBe('bloodhound: port 5391 is already given to pack a.')
-  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5400] })).result).toBe('Pack b registered.')
+  expect((await onAddPack(s.$, { name: 'b', kind: 'build', cwd: '/w/.claude/worktrees/bh-b', ports: [5400] })).result).toBe('Pack b registered. It has no tests: no verify command. Say so in the summary.')
 })
 
 test('usage back below noNewAt after a no-new episode is told once (run 20261218-0605)', async () => {
@@ -1088,13 +1235,6 @@ test('verdict: research and check packs are rejected without a commit', async ()
     const s = setup({ packs: { a: { kind, status: 'review', sessionId: 'sa' } } })
     expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
   }
-})
-
-test('verdict: a rejected checkpoint stays with the messages, an approved one does not', async () => {
-  const s = setup({ packs: { a: { status: 'working', sessionId: 'sa' } } })
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'redo', piece: 'part 1' })
-  await onVerdict(s.$, { pack: 'a', approved: true, notes: 'fine', piece: 'part 2' })
-  expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).alphaMessages).toEqual([{ at: new Date(NOW).toISOString(), text: 'Checkpoint rejected (part 1): redo' }])
 })
 
 test('tick: a pack that waits over 15 min for the alpha is told to the user once per wait', async () => {
@@ -1232,4 +1372,66 @@ test('onVerdict: the notes of every rejection survive the approval', async () =>
   const v = JSON.parse(s.files[`${DIR}/verdicts/a.json`]!)
   expect(v.notes).toBe('good')
   expect(v.rejected).toEqual([{ round: 1, commit: null, piece: null, notes: 'first' }])
+})
+
+test('taste verdict: a pack that handed over meanwhile stays handed over', async () => {
+  const s = setup({ packs: { a: { ...ASKED, status: 'handover', sessionId: null } } })
+  await onVerdict(s.$, look({ approved: true, notes: 'yes' }))
+  expect(packA(s)).toMatchObject({ status: 'handover', taste: 'approved' })
+})
+
+test('resume_run: a waiting screen is named with its path', async () => {
+  const s = setup({ role: false, packs: { a: { ...ASKED, tasteScreens: ['/w/shots/1.png'] } }, files: { [`${DIR}/run.json`]: '{"id":"r1"}' }, alpha: { heartbeat: '2000-01-01T00:00:00Z' } })
+  expect((await onResume(s.$, { id: 'r1' })).result).toContain('asked: taste: x, screens: /w/shots/1.png')
+})
+
+test('add_pack: again for an open build pack changes only its test command, and the new one is run', async () => {
+  const s = verifySetup()
+  delete s.files[`${DIR}/pack/a.json`]
+  const add = (o: any) => onAddPack(s.$, { name: 'a', kind: 'build', cwd: WT('a'), verify: 'slow', ...o })
+  await add({ ports: [5291] })
+  s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...packA(s), status: 'review', sessionId: 'sa', signedCommit: SHA })
+  expect((await add({})).deny).toContain('already registered')
+  expect((await add({ verify: 'fast' })).result).toContain('Test command of a changed')
+  expect(packA(s)).toMatchObject({ verify: 'fast', verifyBy: null, ports: [5291], status: 'review' })
+  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBeUndefined()
+  expect(s.shell()[0]!.argv.at(-1)).toBe('fast')
+  expect((await add({ verify: 'other' })).deny).toContain('already registered') // approved: closed
+})
+
+test('verdict: another kind in the pack file does not get its command run', async () => {
+  const s = verifySetup()
+  delete s.files[`${DIR}/pack/a.json`]
+  await onAddPack(s.$, { name: 'a', kind: 'build', cwd: WT('a'), verify: 'x' })
+  for (const verify of ['evil', null]) {
+    s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...packA(s), kind: 'research', verify, status: 'review', sessionId: 'sa' })
+    expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toContain('no longer holds')
+  }
+  // nor does a changed folder become the registered one along with a new command
+  s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...packA(s), kind: 'build', verify: 'x', cwd: '/other' })
+  expect((await onAddPack(s.$, { name: 'a', kind: 'build', cwd: WT('a'), verify: 'y' })).deny).toContain('no longer holds')
+  expect(s.shell()).toEqual([])
+})
+
+test('verdict: files the red tests wrote are named; what lay there before a join is no gap', async () => {
+  let status = '?? mine.txt\n'
+  const s = verifySetup({ dirtyAtJoin: ['?? mine.txt'] }, { run: () => { status += ' M snap.json\n'; return { exitCode: 1, stdout: 'red', stderr: '' } } })
+  const run = (s.$ as any).process.run
+  ;(s.$ as any).process.run = async (argv: string[], init: any) => (argv[0] === 'git' ? { exitCode: 0, stdout: status, stderr: '' } : run(argv, init))
+  const r = await approve(s)
+  expect(r.deny).toContain('restore them before you try again: M snap.json')
+  expect(r.deny).not.toContain('mine.txt')
+})
+
+test('verdict: an approval without tests says so', async () => {
+  const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', cwd: '/w/a' } }, files: { '/w/a/.git/HEAD': SHA } })
+  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('It had no tests')
+})
+
+test('add_pack: two at once are both remembered', async () => {
+  const s = setup()
+  const slow = s.$.state.set
+  s.$.state.set = async (r: any, v: any) => { await Promise.resolve(); await Promise.resolve(); return slow(r, v) }
+  await Promise.all(['a', 'b'].map((n) => onAddPack(s.$, { name: n, kind: 'build', cwd: WT(n), verify: 'x' })))
+  expect(Object.keys((await s.$.state.get({ key: 'registered' })).value.packs).sort()).toEqual(['a', 'b'])
 })

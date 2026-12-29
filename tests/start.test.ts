@@ -221,3 +221,16 @@ test('worktrees: a checkout that is cut off is removed; a half-made one that sta
     expect(h.runs.some((x) => x.argv.includes('--bg'))).toBe(false)
   }
 })
+
+test('start_pack: the start commit is kept once; a branch from an earlier start names none', async () => {
+  const pk = (s: any) => JSON.parse(s.files[`${DIR}/pack/a.json`])
+  const s = setup()
+  await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })
+  expect(pk(s).startCommit).toBe(SHA)
+  const kept = setup({ startCommit: 'f'.repeat(40) })
+  await onStartPack(kept.$, 'r1', { pack: 'a', brief: 'b' })
+  expect(pk(kept).startCommit).toBe('f'.repeat(40))
+  const again = setup({}, { branchExists: true })
+  await onStartPack(again.$, 'r1', { pack: 'a', brief: 'b' })
+  expect(pk(again).startCommit).toBeUndefined()
+})
