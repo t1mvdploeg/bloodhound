@@ -75,6 +75,17 @@ test('start_pack: a research pack gets the marker line and needs its report work
   expect(s.runs.some((x) => x.argv[0] === 'git')).toBe(false)
 })
 
+test('start_pack: a research pack in a folder without git starts in the project folder; any other pack or a git folder does not', async () => {
+  const s = setup({ kind: 'research', cwd: '/w' }, { gitFails: true })
+  expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).result).toBe(`Started pack a (session 1a2b3c4d) in /w. Brief: ${DIR}/briefs/a.md.`)
+  const bg = s.runs.find((x) => x.argv.includes('--bg'))!
+  expect(bg.cwd).toBe('/w')
+  expect(bg.argv.at(-1)).toContain('bloodhound pack a run r1\n')
+  expect(s.files['/w/.claude/settings.local.json']).toBe('{"x":1}')
+  for (const [pack, o] of [[{ kind: 'research', cwd: '/w' }, {}], [{ kind: 'check', cwd: '/w' }, { gitFails: true }], [{ kind: 'build', cwd: '/w' }, { gitFails: true }], [{ kind: 'research', cwd: '/other' }, { gitFails: true }]] as const)
+    expect((await onStartPack(setup(pack, o).$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('is not .claude/worktrees/')
+})
+
 test('start_pack: refusals', async () => {
   expect((await onStartPack(setup().$, 'r1', { pack: 'nope', brief: 'b' })).deny).toContain('register it with add_pack')
   expect((await onStartPack(setup().$, 'r1', { pack: 'a', brief: ' ' })).deny).toBe('bloodhound: give the brief.')

@@ -46,9 +46,12 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
   if (!['build', 'research', 'check'].includes(p.kind)) return { deny: `bloodhound: pack ${name} has an unknown kind.` }
   const here = fwd(String(await $.session.cwd()))
   const cwd = /^([A-Za-z]:)?\//.test(fwd(p.cwd)) ? fwd(p.cwd) : `${here}/${fwd(p.cwd)}`
-  const project = projectOf(cwd)
+  // A folder without git has no worktrees: a research pack runs in the project folder itself, and only there.
+  const bare = p.kind === 'research' && cwd.toLowerCase() === here.toLowerCase() ? await run($, ['git', '-C', here, 'rev-parse', '--git-dir'], here) : null
+  const noGit = !!bare && bare.exitCode !== 0 && /not a git repository/i.test(bare.stderr)
+  const project = noGit ? here : projectOf(cwd)
   const folder = p.kind === 'build' ? `bh-${name}` : `reports-${run_}`
-  if (!project || !SAFE_CWD.test(cwd) || cwd.split('/').includes('..') || !cwd.endsWith(`/.claude/worktrees/${folder}`))
+  if (!project || !SAFE_CWD.test(cwd) || cwd.split('/').includes('..') || (!noGit && !cwd.endsWith(`/.claude/worktrees/${folder}`)))
     return { deny: `bloodhound: ${cwd} is not .claude/worktrees/${folder}; start this pack by hand (see the alpha skill).` }
   if (project.toLowerCase() !== here.toLowerCase()) return { deny: `bloodhound: ${cwd} is not in this project (${here}).` }
   const model = typeof e.model === 'string' && e.model.trim() ? e.model.trim() : p.model
@@ -73,7 +76,7 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
     } else if (from && (await worktreeHead($, cwd)) !== from.toLowerCase()) {
       return { deny: `bloodhound: the worktree ${cwd} already exists on another commit than ${from}. Remove it or start without from.` }
     }
-  } else if (!(await worktreeHead($, cwd))) {
+  } else if (!noGit && !(await worktreeHead($, cwd))) {
     return { deny: `bloodhound: the report worktree ${cwd} does not exist yet; make it first (see Report worktree in the alpha skill).` }
   }
 

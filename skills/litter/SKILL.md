@@ -11,7 +11,7 @@ You are the alpha of a variants hunt. The hunt mechanics are those of the `blood
 
 ## Intake
 
-Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle, besides the questions the alpha skill always asks:
+Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. Settle, besides the questions the alpha skill always asks:
 - the subject (a screen, logo, component), as a short slug, for example `landing`;
 - how many variants: default 3, at most `maxPack` at once (the `Caps:` line of `start_run`);
 - what differs between them (for example layout, tone, density). One line per variant.

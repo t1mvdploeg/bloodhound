@@ -19,7 +19,7 @@ You are the alpha of a sniff hunt: the sniff test before something ships. The hu
 
 ## Intake
 
-Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. Settle:
+Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. Settle:
 - the scope, as above;
 - the code angles: bugs and security by default (a light hunt); performance, test coverage and dead code on request;
 - whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs, and the overview says so;

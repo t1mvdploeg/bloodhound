@@ -19,7 +19,7 @@ Dig needs REA: the `reverse-engineer-anything` skill and its `rea` MCP server. S
 
 ## Intake
 
-Use `AskUserQuestion`, a few questions at a time, each with a few options and your recommendation first. Over Remote Control, ask as plain text. First ask what the user wants; the default is a report plus a rebuild. Other answers: a report only, or a comparison of two versions (phase 1 with other fields, for example with REA's `compare_application_versions`). Then settle:
+Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. First ask what the user wants; the default is a report plus a rebuild. Other answers: a report only, or a comparison of two versions (phase 1 with other fields, for example with REA's `compare_application_versions`). Then settle:
 - the target: a path, an installed app, a package, a URL, and which version;
 - static only, or runtime evidence too (running the target under REA's capture or tracing tools). Static by default; runtime only with the user's yes, and the brief says so;
 - the parts: one pack per part (a feature, a module, a protocol), at most `maxPack` at once;
