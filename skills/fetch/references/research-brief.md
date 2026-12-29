@@ -33,10 +33,10 @@ The fields every item needs, with one line each on what counts as a good value. 
 }
 ```
 
-Every item has every field. A value has a non-empty `source` (url or file path) and the `date` you read it. If you cannot find a value, say `notFound` and what you tried; do not guess. Write the sources file as you go, not at the end.
+Beside `source` and `date`, add `"title"`, `"author"` and `"year"` to a value when the source page shows them (a report made later needs them); leave them out when it does not, never guess. Every item has every field. A value has a non-empty `source` (url or file path) and the `date` you read it. If you cannot find a value, say `notFound` and what you tried; do not guess. Write the sources file as you go, not at the end.
 
 ## Pups
-Start at most `maxPups` pups (Sonnet 5.5; the alpha puts the number in this brief), one per sub-area, and give each its sub-area, the fields, and the output you want back: items with value, source and date. Pups use web search and fetch and read the user's own files (pdf, spreadsheets, notes). No browser automation. You check what they return: open a source when a value looks surprising, and settle contradictions or note them.
+Start at most `maxPups` pups (on the build model; the alpha puts its name and the number in this brief), one per sub-area, and give each its sub-area, the fields, and the output you want back: items with value, source and date. Pups use web search and fetch and read the user's own files (pdf, spreadsheets, notes). No browser automation. You check what they return: open a source when a value looks surprising, and settle contradictions or note them.
 
 ## Waiting
 If a pup start is refused for maxPups, wait until one finishes, then start the next; you still owe every pup the brief asks for.

@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.12.0-FA5252" alt="version 0.12.0">
+  <img src="https://img.shields.io/badge/version-0.13.0-FA5252" alt="version 0.13.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -45,11 +45,11 @@ Then, from a fresh session in your project:
   <img alt="Diagram: you, the alpha with its heartbeat, three packs in their own worktrees with pups, the message loop and the stop gate." src="assets/diagram-light.png" width="100%">
 </picture>
 
-1. The alpha asks a short round of questions, plans, and splits the goal into packs.
+1. The alpha first asks its questions: what it is for, what must come out, what is off limits, how heavy it may be. No hunt starts without the answers. Then it plans and splits the goal into packs.
 2. Each build pack works in its own git worktree and branch, so packs never touch each other's files. A pack may start subagents of its own (**pups**).
 3. A pack with a question asks the alpha, not you. The alpha decides anything reversible; the rest reaches you as a push notification.
 4. A finished pack signs off with a commit. The alpha reviews it and approves or rejects that exact commit. After three rejections it asks you instead.
-5. When every pack is approved you get one summary. Merging waits for your yes; it never pushes.
+5. When every pack is approved you get one summary, after one final review of everything if you said yes to it. Merging waits for your yes; it never pushes.
 
 ## Why you can trust "done"
 
@@ -59,10 +59,22 @@ A prompt that says "check your work" is a request. These are code: they run in t
 - **Approval pins a commit.** A typed "approved" changes nothing, and a later commit needs a new sign-off.
 - **Tests are rerun.** A pack with a test command signs off with its result; the alpha reruns it on the pinned commit before approving.
 - **Screens are required** when a pack must show its work: no screenshots, no sign-off.
-- **Silence is noticed.** A timer, not a model, flags a pack that has been quiet for 30 minutes.
-- **Limits are watched.** A pack hands over to a fresh session at 40% context. From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
-- **Stop from the desk.** bloodhound-desk can stop a hunt; the alpha picks the request up within a tick, ends the hunt and tells you what to clean up.
+- **Silence is noticed.** A timer, not a model, flags a pack that has been quiet for 30 minutes. A pack that waits more than 15 minutes for the alpha is reported to you.
+- **Limits are watched.** At 40% context a pack or the alpha hands over to a fresh session. From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
+- **Stop from the desk.** [Bloodhound Desk](https://github.com/t1mvdploeg/bloodhound-desk), a separate desktop app, shows your hunts and can stop one.
 - **Cost includes the alpha.** The hunt cost is the packs plus the alpha, and it survives a handover.
+
+## A report to send on
+
+`/bloodhound:report` turns the results of a hunt, or a folder with results, into an A4 PDF for people who were not there. An advice report has a cover, contents, a one-page summary, chapters, charts and sources (numbered or APA 7). A release check is short and says what holds the release and what was not checked. `/bloodhound:sniff` makes it by itself and `/bloodhound:fetch` offers it.
+
+<p align="center">
+  <img src="assets/report.png" alt="Three pages of an invented example report about replacing a library boiler: the cover, the one-page summary and a page with a cost table and a chart" width="100%">
+</p>
+
+<p align="center"><i>An invented example, made by the plugin's report tool.</i></p>
+
+It needs Node, and Edge, Chrome or Chromium (set `BLOODHOUND_BROWSER` to use another one). Without a browser it writes an HTML file to print yourself. It never overwrites a file. English and Dutch are built in; another language needs its own labels.
 
 ## Commands
 
@@ -75,7 +87,8 @@ A prompt that says "check your work" is a request. These are code: they run in t
 | `/bloodhound:dig <target> [auto]` | Reverse engineer an app or binary with REA: a sourced report per part, then a rebuild from that report on your yes |
 | `/bloodhound:sniff [all] [fix]` | Release check in one hunt: code review, a user test of the site, and your tests and leak check; one overview that says ready or not ready |
 | `/bloodhound:litter <goal>` | Up to `maxPack` design variants side by side, with screenshots |
-| `/bloodhound:kennel [maxPack 6 maxPups 8 \| reset]` | Show or set the caps for packs and pups in new hunts; starts no hunt |
+| `/bloodhound:report [run-id \| folder] [numbers \| apa]` | The results as an A4 PDF; starts no hunt |
+| `/bloodhound:kennel [maxPack 6 maxPups 8 \| models build sonnet \| reset]` | Show or set the caps and models for new hunts; starts no hunt |
 | `/bloodhound:scent [weeks]` | A local profile of how you decide, so the alpha can answer for you; starts no hunt |
 
 | During a hunt | What it does |
@@ -85,14 +98,17 @@ A prompt that says "check your work" is a request. These are code: they run in t
 | `/bloodhound-done [summary]` | Sign a pack off for review |
 | `/bloodhound-stop` | End the hunt and list what to clean up |
 
-With `fix`, confirmed findings of medium severity and up become build packs with the normal review; qa retests each fix until the flow is green.
+With `fix`, confirmed findings of medium severity and up become build packs with the normal review. `trail` and `sniff` retest each fix.
 
 ## Good to know
 
 - **Requirements.** Claude Code 2.1.322 or newer with mods, `git`, and a project folder you have trusted (run `claude` there once). `/bloodhound:trail` (and `/bloodhound:sniff` with a site) also needs Claude in Chrome connected; `/bloodhound:dig` needs REA (the `reverse-engineer-anything` skill).
+- **Models.** By default `sonnet` builds, `opus` reviews and `haiku` searches. Change them with `/bloodhound:kennel`.
 - **Fresh session.** Start one after installing or updating: an old session keeps the previous version loaded. Until you start a hunt, the plugin does nothing.
-- **No settings changed.** Every pack in a git project runs in a worktree the alpha makes, so `claude --bg` adds none of its own. Packs only see committed work; the alpha asks first when something is uncommitted. Research, audit and qa packs share one worktree, and the alpha moves their reports into your project.
-- **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon or dashboard. One hunt at a time.
+- **Worktrees.** `.claude/worktrees/` must be in your `.gitignore`. Packs only see committed work; the alpha asks first when something is uncommitted. The plugin changes no Claude Code settings.
+- **Not included.** Unattended nights with keep-awake or deadlines, Codex or other non-Claude sessions, a daemon. One hunt at a time.
 - **Cleanup.** `/bloodhound-stop` lists the worktrees, branches and sessions to remove; nothing is deleted for you. State lives in `~/.claude/bloodhound/`. Uninstall with `claude plugin uninstall bloodhound@bloodhound`.
 
-Pre-release, MIT license, tested in CI on Ubuntu, Windows and macOS. Expect rough edges. Reference for the agents (tools, messages, run folder): [docs/reference.md](docs/reference.md)
+Pre-release, MIT license, CI on Ubuntu, Windows and macOS. Expect rough edges. Not tested yet: the PDF tool on macOS and Linux (until CI has run this version), and a report on a real printer.
+
+Tools, messages, limits and the run folder: [docs/reference.md](docs/reference.md)

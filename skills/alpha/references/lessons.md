@@ -16,5 +16,5 @@
 - An approval belongs to one commit. If the pack commits again, it needs a new sign-off; pin the commit in the verdict.
 - Read the code before answering questions about limits and thresholds. Check a session's own context numbers; do not assume it is far from its limit.
 - Keep side work (README, diagram, logos, renaming, other projects) out of the alpha session; it costs context the hunt needs.
-- Reviews by two independent Opus reviewers (design, function and coverage) with the code and screens, not your conclusion, found real defects that builders had called done.
+- Reviews by two independent reviewers (design, function and coverage) with the code and screens, not your conclusion, found real defects that builders had called done.
 - Merge only with the user's yes; what may be cleaned up afterwards is in Finish in the alpha skill.

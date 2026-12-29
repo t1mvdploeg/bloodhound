@@ -2,6 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { tick, onStart, onResume, onAddPack, onVerdict, onTellPack, alphaStart, startPack } from '../hooks/lib/alpha'
 import { register } from '../hooks/register'
 import { newPack } from '../hooks/lib/runs'
+import { QUESTIONS } from '../hooks/lib/intake'
 
 // In-memory `$` (the test `$` has no fs/env/state noun), like pack.test.ts.
 const ROOT = '/h/.claude/bloodhound'
@@ -34,6 +35,7 @@ const setup = (o: { usage?: any; alpha?: any; packs?: Record<string, any>; role?
   const alpha = () => JSON.parse(files[`${DIR}/alpha.json`] as string)
   return { $, files, submits, sent, alpha, role: () => st }
 }
+const ANSWERS = Object.fromEntries(Object.keys(QUESTIONS).map((k) => [k, 'x']))
 const rate = (five: number, resetsAt = '2026-11-27T13:00:00Z') => ({ rateLimits: [{ kind: 'five_hour', percentUsed: five, resetsAt }], context: { window: 1 } })
 
 test('tick writes the heartbeat and usage', async () => {
@@ -86,7 +88,7 @@ test('tick: context 41 gives one handover submit', async () => {
   const s = setup({ usage: { rateLimits: [], context: { window: 1, percent: 41 } } })
   await tick(s.$)
   await tick(s.$)
-  expect(s.submits).toEqual(['[bloodhound] your context is at 41%. Write the handover and start a fresh alpha (see the alpha skill).'])
+  expect(s.submits).toEqual(['[bloodhound] your context is at 41%. Call handover_alpha with the handover text (see the alpha skill).'])
 })
 
 test('tick: a stuck pack is not announced again (the pack tells the alpha itself)', async () => {
@@ -98,13 +100,13 @@ test('tick: a stuck pack is not announced again (the pack tells the alpha itself
 test('start_run: creates the run once, second call refuses', async () => {
   const s = setup({ alpha: null, role: false })
   const id = '20261127-1200-build-the-thing-now'
-  const r = await onStart(s.$, { goal: 'Build the Thing, now!', mandate: 'm', criteria: ['c'], decisions: [] })
+  const r = await onStart(s.$, { answers: ANSWERS, goal: 'Build the Thing, now!', mandate: 'm', criteria: ['c'], decisions: [] })
   expect(r.result).toContain(id)
   expect(s.files[`${ROOT}/current`]).toBe(id)
   expect(JSON.parse(s.files[`${ROOT}/runs/${id}/alpha.json`] as string).sessionName).toBe('sess-new')
   expect(s.role()).toEqual({ role: 'alpha', run: id, name: null })
   expect(s.files[`${ROOT}/runs/${id}/log.md`]).toBe('2026-11-27T12:00:00.000Z run started: Build the Thing, now!\n')
-  const r2 = await onStart(s.$, { goal: 'x', mandate: '', criteria: [], decisions: [] })
+  const r2 = await onStart(s.$, { answers: ANSWERS, goal: 'x', mandate: '', criteria: [], decisions: [] })
   expect(r2.result).toBe(`A run is active: ${id}. Use resume_run.`)
 })
 
@@ -127,7 +129,7 @@ test('resume_run: path traversal id is denied', async () => {
 test('start/resume: a pack session cannot become alpha', async () => {
   const s = setup({ role: false, files: { [`${DIR}/run.json`]: '{}' } })
   await s.$.state.set({ key: 'role' }, { role: 'pack', run: 'r1', name: 'p' })
-  expect((await onStart(s.$, { goal: 'g' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
+  expect((await onStart(s.$, { answers: ANSWERS, goal: 'g' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
   expect((await onResume(s.$, { id: 'r1' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
 })
 
@@ -195,7 +197,7 @@ test('I6: resume_run is denied while another run has a live alpha', async () => 
 
 test('I7: the run id carries the minute', async () => {
   const s = setup({ alpha: null, role: false })
-  expect((await onStart(s.$, { goal: 'x' })).result).toContain('20261127-1200-x')
+  expect((await onStart(s.$, { answers: ANSWERS, goal: 'x' })).result).toContain('20261127-1200-x')
 })
 
 test('minor 4: a self-paused pack is woken when the alpha is fine again', async () => {
@@ -345,7 +347,7 @@ test('verdict: writes the file, sets status, pin and notes, wakes the pack', asy
   expect(p).toMatchObject({ status: 'approved', pinned: SHA, lastFromAlpha: 'good', rejections: 0 })
   expect(s.sent).toEqual([{ to: { sessionId: 'sa' }, text: '[bloodhound] verdict: approved\ngood' }])
   s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...p, status: 'review' })
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })
   expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`] as string)).toMatchObject({ round: 2, rejections: 1 })
   expect((await onVerdict(s.$, { pack: 'nope', approved: true, notes: '' })).deny).toBeTruthy()
   expect((await onVerdict(setup({ role: false }).$, { pack: 'a', approved: true, notes: '' })).deny).toBeTruthy()
@@ -384,7 +386,7 @@ test('verdict merges onto the pack as it is now, not as it was read', async () =
     await write(p, t)
     if (p.endsWith('/verdicts/a.json')) s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...newPack('a'), status: 'review', sessionId: 'sa', lastStep: 'NEW', contextPct: 77 })
   }
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string)).toMatchObject({ status: 'rejected', rejections: 1, lastFromAlpha: 'no', lastStep: 'NEW', contextPct: 77 })
 })
 
@@ -393,7 +395,7 @@ test('third rejection escalates (build) and second rejection escalates (research
   const rej = async (pack: string) => {
     const f = `${DIR}/pack/${pack}.json`
     s.files[f] = JSON.stringify({ ...JSON.parse(s.files[f] as string), status: 'review' }) // the pack signs off again after each round
-    return onVerdict(s.$, { pack, approved: false, notes: 'x' })
+    return onVerdict(s.$, { pack, approved: false, notes: 'x', commit: SHA })
   }
   expect((await rej('b')).result).not.toContain('ask the user')
   expect((await rej('b')).result).not.toContain('ask the user')
@@ -401,12 +403,12 @@ test('third rejection escalates (build) and second rejection escalates (research
   expect((await rej('r')).result).not.toContain('ask the user')
   expect((await rej('r')).result).toContain('rejected 2 times: ask the user instead of another round')
   const c = setup({ packs: { k: { kind: 'check', sessionId: 'sk', status: 'review' } } })
-  await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x' })
+  await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x', commit: SHA })
   c.files[`${DIR}/pack/k.json`] = JSON.stringify({ ...JSON.parse(c.files[`${DIR}/pack/k.json`] as string), status: 'review' })
-  expect((await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x' })).result).toContain('rejected 2 times: ask the user')
+  expect((await onVerdict(c.$, { pack: 'k', approved: false, notes: 'x', commit: SHA })).result).toContain('rejected 2 times: ask the user')
   // the run's own limit counts
   const t = setup({ files: { [`${DIR}/run.json`]: JSON.stringify({ limits: { maxRejections: 1 } }) }, packs: { c: { sessionId: 'sc', status: 'review' } } })
-  expect((await onVerdict(t.$, { pack: 'c', approved: false, notes: 'x' })).result).toContain('rejected 1 times: ask the user')
+  expect((await onVerdict(t.$, { pack: 'c', approved: false, notes: 'x', commit: SHA })).result).toContain('rejected 1 times: ask the user')
 })
 
 test('run limits override defaults', async () => {
@@ -421,7 +423,7 @@ test('run limits override defaults', async () => {
 
 test('start_run stores known numeric limits only', async () => {
   const s = setup({ alpha: null, role: false })
-  const r = await onStart(s.$, { goal: 'g', mandate: 'm', criteria: [], decisions: [], limits: { silentMin: 10, bogus: 1, packHandoverAt: 'x' } })
+  const r = await onStart(s.$, { answers: ANSWERS, goal: 'g', mandate: 'm', criteria: [], decisions: [], limits: { silentMin: 10, bogus: 1, packHandoverAt: 'x' } })
   const id = (r.result as string).split(' ')[1] as string
   expect(JSON.parse(s.files[`${ROOT}/runs/${id}/run.json`] as string).limits).toEqual({ silentMin: 10 })
 })
@@ -515,7 +517,7 @@ test('verdict: a build approval needs the full signed commit; another or a short
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string)).toMatchObject({ status: 'approved', pinned: SHA.toUpperCase() })
   // a rejection never needs the commit
   const rej = setup({ packs: { a: { sessionId: 'sa', status: 'review', signedCommit: SHA } } })
-  expect((await onVerdict(rej.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
+  expect((await onVerdict(rej.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined()
 })
 
 test('verdict: a whole build approval needs the worktree HEAD to be the approved commit', async () => {
@@ -532,7 +534,7 @@ test('verdict: a whole build approval needs the worktree HEAD to be the approved
   const gone = setup({ packs: pack })
   expect((await onVerdict(gone.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBe("bloodhound: could not read a's worktree HEAD; check it and retry.")
   // a rejection and a piece verdict never look at the worktree
-  expect((await onVerdict(gone.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
+  expect((await onVerdict(gone.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined()
   expect((await onVerdict(setup({ packs: pack }).$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, piece: 'p' })).deny).toBeUndefined()
 })
 
@@ -540,7 +542,7 @@ test('verdict: a whole build approval of a pack without a working folder is deni
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', signedCommit: SHA } } })
   expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBe('bloodhound: a has no working folder to check; ask it to rejoin or reject.')
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).status).toBe('review')
-  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined() // a rejection needs no folder
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined() // a rejection needs no folder
 })
 
 test('tell_pack: stores the text in the pack file and sends only a content-free wake-up', async () => {
@@ -569,7 +571,7 @@ test('tell_pack: denied for a non-alpha and for an old alpha', async () => {
 
 test('verdict: the rejection count in the verdict file survives a stale pack write, so escalation fires', async () => {
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', rejections: 0 } }, files: { [`${DIR}/verdicts/a.json`]: JSON.stringify({ pack: 'a', approved: false, notes: '', commit: null, piece: null, at: 'x', round: 2, rejections: 2 }) } })
-  const r = await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })
+  const r = await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })
   expect(r.result).toContain('rejected 3 times: ask the user')
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).rejections).toBe(3)
 })
@@ -582,8 +584,8 @@ test('alphaStart: the alpha tools sit behind ToolSearch, except in the alpha its
     await alphaStart($)
     return specs
   }
-  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, verdict: true })
-  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false])
+  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, verdict: true, handover_alpha: true })
+  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false, false])
 })
 
 test('session.start: next runs even when the setup throws', async () => {
@@ -606,7 +608,7 @@ test('verdict and add_pack: an old alpha (alpha.json names another session) is r
 test('start/resume: a retired pack session cannot become alpha either', async () => {
   const s = setup({ role: false, files: { [`${DIR}/run.json`]: '{}' } })
   await s.$.state.set({ key: 'role' }, { role: 'retired', run: null, name: null })
-  expect((await onStart(s.$, { goal: 'g' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
+  expect((await onStart(s.$, { answers: ANSWERS, goal: 'g' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
   expect((await onResume(s.$, { id: 'r1' })).deny).toBe('bloodhound: a pack session cannot become the alpha.')
 })
 
@@ -630,7 +632,7 @@ test('verdict approve of a verify pack needs the alpha\'s own test result', asyn
 
 test('verdict reject of a verify pack needs no tests', async () => {
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', verify: 'npm test', signedCommit: SHA, cwd: WT('a') } } })
-  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined()
 })
 
 test('add_pack: verify must be a non-empty string', async () => {
@@ -651,7 +653,7 @@ test('log: verdicts and alpha messages, without the message text', async () => {
   expect(lines[1]).toBe(`${iso} message to b`)
   expect(s.files[`${DIR}/log.md`]).not.toContain('secret')
   s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...JSON.parse(s.files[`${DIR}/pack/a.json`] as string), status: 'review' })
-  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n' })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'n', commit: SHA })
   expect(s.files[`${DIR}/log.md`]).toContain(`${iso} verdict a: rejected (round 2)\n`)
 })
 
@@ -661,30 +663,30 @@ const kennel = (limits: object) => ({ [KENNEL]: JSON.stringify({ limits }) })
 
 test('start_run puts kennel limits in run.json', async () => {
   const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
-  const r = await onStart(s.$, { goal: 'g' })
+  const r = await onStart(s.$, { answers: ANSWERS, goal: 'g' })
   expect(runOf(s, r)).toMatchObject({ limits: { maxPack: 6 }, maxHeavy: 2 })
   expect(r.result).toContain('Caps: maxPack 6, maxPups 4, maxHeavy 2.')
 })
 
 test('kennel caps are a ceiling for e.limits', async () => {
   const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
-  expect(runOf(s, await onStart(s.$, { goal: 'g', limits: { maxPack: 50, maxPups: 2 } })).limits).toMatchObject({ maxPack: 6, maxPups: 2 })
+  expect(runOf(s, await onStart(s.$, { answers: ANSWERS, goal: 'g', limits: { maxPack: 50, maxPups: 2 } })).limits).toMatchObject({ maxPack: 6, maxPups: 2 })
   const t = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
-  expect(runOf(t, await onStart(t.$, { goal: 'g', limits: { maxPack: 2 } })).limits.maxPack).toBe(2)
+  expect(runOf(t, await onStart(t.$, { answers: ANSWERS, goal: 'g', limits: { maxPack: 2 } })).limits.maxPack).toBe(2)
   const n = setup({ alpha: null, role: false })
-  expect(runOf(n, await onStart(n.$, { goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(3)
+  expect(runOf(n, await onStart(n.$, { answers: ANSWERS, goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(3)
 })
 
 test('e.limits other keys still override kennel', async () => {
   const a = setup({ alpha: null, role: false, files: kennel({ silentMin: 20 }) })
-  expect(runOf(a, await onStart(a.$, { goal: 'g', limits: { silentMin: 45 } })).limits.silentMin).toBe(45)
+  expect(runOf(a, await onStart(a.$, { answers: ANSWERS, goal: 'g', limits: { silentMin: 45 } })).limits.silentMin).toBe(45)
   const b = setup({ alpha: null, role: false, files: kennel({ silentMin: 20 }) })
-  expect(runOf(b, await onStart(b.$, { goal: 'g', limits: { silentMin: 5000 } })).limits.silentMin).toBe(20)
+  expect(runOf(b, await onStart(b.$, { answers: ANSWERS, goal: 'g', limits: { silentMin: 5000 } })).limits.silentMin).toBe(20)
 })
 
 test('resume_run reports caps and ignores a changed kennel', async () => {
   const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
-  const r = await onStart(s.$, { goal: 'g' })
+  const r = await onStart(s.$, { answers: ANSWERS, goal: 'g' })
   const id = (r.result as string).split(' ')[1]
   s.files[KENNEL] = JSON.stringify({ limits: { maxPack: 2 } })
   s.files[`${ROOT}/runs/${id}/handover.md`] = 'H' // lets this session take over the live alpha
@@ -723,7 +725,7 @@ test('add_pack: a planned pack waiting on an unapproved dependency does not coun
 
 test('start_run: an in-bounds raise is capped by the kennel', async () => {
   const s = setup({ alpha: null, role: false, files: kennel({ maxPack: 6 }) })
-  expect(runOf(s, await onStart(s.$, { goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(6)
+  expect(runOf(s, await onStart(s.$, { answers: ANSWERS, goal: 'g', limits: { maxPack: 9 } })).limits.maxPack).toBe(6)
 })
 
 test('re-registering a check pack is allowed at the cap', async () => {
@@ -938,7 +940,7 @@ test('verdict: an approval stops the pack session; a failed stop is left to the 
   const k = setup({ packs: { a: { sessionId: ID, status: 'review', cwd: '/w/a' } } })
   const runs: string[][] = []
   Object.assign(k.$, { process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode: 0, stdout: '', stderr: '' } } } })
-  await onVerdict(k.$, { pack: 'a', approved: false, notes: 'fix it' })
+  await onVerdict(k.$, { pack: 'a', approved: false, notes: 'fix it', commit: SHA })
   expect(runs).toEqual([])
 })
 
@@ -946,7 +948,7 @@ test('an unreadable alpha.json is named as such, not as a handover (run 20261218
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review' } } })
   s.files[`${DIR}/alpha.json`] = '{"sessionName":"sess-new"'
   s.files[`${DIR}/alpha.json.tmp`] = '{"sessionName":"sess-new"'
-  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: '' })).deny).toBe(`bloodhound: ${DIR}/alpha.json (and its .tmp) cannot be read as JSON. Repair the file, then retry.`)
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: '', commit: SHA })).deny).toBe(`bloodhound: ${DIR}/alpha.json (and its .tmp) cannot be read as JSON. Repair the file, then retry.`)
 })
 
 test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops only what started on them since registration', async () => {
@@ -1022,4 +1024,150 @@ test('start_pack: no new pack at noNewAt, but a handover restart may start', asy
   // during a pause nothing starts, a handover restart neither
   const p = withCwd(setup({ alpha: { usage: { fiveHour: 96, week: null, resetsAt: null } }, packs: { h: { status: 'handover', kind: 'build', cwd: '/w/.claude/worktrees/bh-h' } } }))
   expect((await startPack(p.$, { pack: 'h', brief: 'b' })).deny).toBe('bloodhound: the hunt is paused at the usage limit: start no pack.')
+})
+
+test('start_run: without complete answers no run folder and no current; with them they are kept in run.json', async () => {
+  const s = setup({ alpha: null, role: false })
+  const before = Object.keys(s.files)
+  const r = await onStart(s.$, { goal: 'g', mandate: 'm', criteria: [], decisions: [], answers: { ...ANSWERS, workplace: '' } })
+  expect(r.deny).toContain('- answers.workplace:')
+  expect(Object.keys(s.files)).toEqual(before)
+  expect(s.role()).toBe(undefined)
+  await onStart(s.$, { goal: 'g', answers: ANSWERS })
+  expect(JSON.parse(s.files[`${ROOT}/runs/${s.files[`${ROOT}/current`]}/run.json`] as string).answers).toEqual(ANSWERS)
+})
+
+test('start_run copies the kennel models into run.json; start_run and resume_run show them; an old run shows the aliases', async () => {
+  const s = setup({ alpha: null, role: false, files: { [KENNEL]: JSON.stringify({ models: { review: 'claude-opus-x' } }) } })
+  const line = 'Models: build sonnet, review claude-opus-x, search haiku.'
+  const r = await onStart(s.$, { answers: ANSWERS, goal: 'g' })
+  expect(r.result).toContain(`maxHeavy 2.\n${line}`)
+  const id = s.files[`${ROOT}/current`] as string
+  expect(JSON.parse(s.files[`${ROOT}/runs/${id}/run.json`] as string).models).toEqual({ build: 'sonnet', review: 'claude-opus-x', search: 'haiku' })
+  expect((await onResume(s.$, { id })).result).toContain(line)
+  const old = setup({ role: false, files: { [`${DIR}/run.json`]: '{"id":"r1"}' } })
+  expect((await onResume(old.$, { id: 'r1' })).result).toContain('Models: build sonnet, review opus, search haiku.')
+})
+
+test('add_pack: a check or research pack in the report folder gets the worktree made first, so its HEAD can be read', async () => {
+  for (const [kind, cwd] of [['check', '/w/.claude/worktrees/reports-r1'], ['research', '.claude/worktrees/reports-r1']] as const) {
+    const s = setup({ files: { [`${DIR}/run.json`]: '{"id":"r1"}' } })
+    const made: string[][] = []
+    Object.assign(s.$.session, { cwd: async () => '/w' })
+    Object.assign(s.$, { process: { run: async (argv: string[]) => {
+      if (argv.includes('add')) { made.push(argv); s.files['/w/.claude/worktrees/reports-r1/.git'] = 'gitdir: /w/.git/worktrees/reports-r1'; s.files['/w/.git/worktrees/reports-r1/HEAD'] = SHA }
+      return { exitCode: 0, stdout: '', stderr: '' }
+    } } })
+    const r = await onAddPack(s.$, { name: 'x', kind, cwd, fields: ['f'], report: 'docs/a/x.md' })
+    expect(r.result).toBe('Pack x registered.')
+    expect(made.length).toBe(1)
+    expect(JSON.parse(s.files[`${DIR}/run.json`]!).reportCommit).toBe(SHA)
+    if (kind === 'check') expect(JSON.parse(s.files[`${DIR}/pack/x.json`]!).headAtStart).toBe(SHA)
+  }
+})
+
+test('add_pack: no report worktree, no registration', async () => {
+  const s = setup()
+  Object.assign(s.$.session, { cwd: async () => '/w' })
+  Object.assign(s.$, { process: { run: async () => ({ exitCode: 1, stdout: '', stderr: '' }) } })
+  const r = await onAddPack(s.$, { name: 'x', kind: 'research', cwd: '/w/.claude/worktrees/reports-r1', fields: ['f'], report: 'r.md' })
+  expect(r.deny).toContain('is not git-ignored')
+  expect(s.files[`${DIR}/pack/x.json`]).toBe(undefined)
+})
+
+test('verdict: a whole rejection of a build pack names the signed commit', async () => {
+  const s = setup({ packs: { a: { status: 'review', sessionId: 'sa', signedCommit: SHA } } })
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBe(`bloodhound: give the commit you reviewed (${SHA}) in full.`)
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: OTHER })).deny).toBe(`bloodhound: a signed off commit ${SHA}, not ${OTHER}. Review that commit, then give your verdict on it.`)
+  expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
+  expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no', commit: SHA })).deny).toBeUndefined()
+})
+
+test('verdict: research and check packs are rejected without a commit', async () => {
+  for (const kind of ['research', 'check']) {
+    const s = setup({ packs: { a: { kind, status: 'review', sessionId: 'sa' } } })
+    expect((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'no' })).deny).toBeUndefined()
+  }
+})
+
+test('verdict: a rejected checkpoint stays with the messages, an approved one does not', async () => {
+  const s = setup({ packs: { a: { status: 'working', sessionId: 'sa' } } })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'redo', piece: 'part 1' })
+  await onVerdict(s.$, { pack: 'a', approved: true, notes: 'fine', piece: 'part 2' })
+  expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).alphaMessages).toEqual([{ at: new Date(NOW).toISOString(), text: 'Checkpoint rejected (part 1): redo' }])
+})
+
+test('tick: a pack that waits over 15 min for the alpha is told to the user once per wait', async () => {
+  let t = NOW
+  const s = setup({ packs: { a: { status: 'review', signedCommit: SHA }, b: { status: 'working' } } })
+  const notes: string[] = []
+  Object.assign(s.$.clock, { now: async () => t })
+  Object.assign(s.$.ui, { notify: async (x: string) => { notes.push(x) } })
+  const at = async (min: number) => { t = NOW + min * 60_000; await tick(s.$) }
+  await at(0); await at(14)
+  expect(notes).toEqual([])
+  await at(16); await at(40)
+  expect(notes).toEqual(['bloodhound: a has waited 15 min for the alpha'])
+  expect(s.files[`${DIR}/log.md`]).toContain('a has waited 15 min for the alpha\n')
+  // a restarted alpha keeps the flag
+  await onResume(s.$, { id: 'r1' }); await at(41)
+  expect(notes.length).toBe(1)
+  // an answer starts a new wait
+  s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...newPack('a'), status: 'review', signedCommit: SHA, alphaMessages: [{ at: 'x', text: 'y' }] })
+  await at(42); await at(56)
+  expect(notes.length).toBe(1)
+  await at(58)
+  expect(notes.length).toBe(2)
+})
+
+test('tick: a paused hunt tells the user nothing about waiting packs', async () => {
+  let t = NOW
+  const s = setup({ alpha: { paused: { until: null, reason: 'x' } }, packs: { a: { status: 'waiting', question: 'q' } } })
+  const notes: string[] = []
+  Object.assign(s.$.clock, { now: async () => t })
+  Object.assign(s.$.ui, { notify: async (x: string) => { notes.push(x) } })
+  await tick(s.$)
+  t = NOW + 30 * 60_000
+  await tick(s.$)
+  expect(notes).toEqual([])
+  // the clock starts again after the pause
+  s.files[`${DIR}/alpha.json`] = JSON.stringify({ ...s.alpha(), paused: null })
+  await tick(s.$)
+  expect(notes).toEqual([])
+  t = NOW + 46 * 60_000
+  await tick(s.$)
+  expect(notes).toEqual(['bloodhound: a has waited 15 min for the alpha'])
+})
+
+test('tick: a submit that never resolves (a hung alpha) does not hold the tick', async () => {
+  const s = setup({ usage: rate(96) })
+  Object.assign(s.$.prompt, { submit: () => new Promise(() => {}) })
+  await tick(s.$)
+  expect(s.alpha().paused).toBeTruthy()
+})
+
+test('resume_run: one line per pack and the last ten lines of log.md', async () => {
+  const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`)
+  const s = setup({ files: { [`${DIR}/run.json`]: JSON.stringify({ id: 'r1' }), [`${DIR}/handover.md`]: 'HAND\n', [`${DIR}/log.md`]: `${lines.join('\n')}\n` },
+    packs: { a: { status: 'approved', signedCommit: OTHER, pinned: SHA }, b: { kind: 'check', status: 'waiting', question: 'which\nport?' } } })
+  const r = (await onResume(s.$, { id: 'r1' })).result!
+  expect(r).toContain(`- a: build, approved, commit ${SHA}\n- b: check, waiting, asked: which port?\nLast lines of log.md:\nline 3\n`)
+  expect(r).toContain('line 12')
+  expect(r.startsWith('HAND\n2 packs')).toBe(true)
+  expect(s.files[`${DIR}/log.md`]).toMatch(/line 12\n\S+ hunt resumed by a new alpha \(session sess-new\)\n$/)
+  expect(r).not.toContain('line 2\n')
+})
+
+test('handover_alpha asks for the user corrections in the handover text', async () => {
+  const tools: any[] = []
+  const s = setup({ role: false })
+  Object.assign(s.$, { tool: { register: async (x: any) => { tools.push(x) } } })
+  await alphaStart(s.$)
+  expect(tools.find((x) => x.name === 'handover_alpha').inputSchema.properties.text.description).toContain('every correction or preference the user gave')
+})
+
+test('resume_run: a hunt from before 0.13 is told to read the whole log', async () => {
+  const resume = async (run: object) => (await onResume(setup({ role: false, files: { [`${DIR}/run.json`]: JSON.stringify({ id: 'r1', ...run }) } }).$, { id: 'r1' })).result
+  expect(await resume({})).toContain(`read all of ${DIR}/log.md`)
+  expect(await resume({ answers: ANSWERS })).not.toContain('read all of')
 })

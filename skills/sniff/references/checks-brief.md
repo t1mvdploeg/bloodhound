@@ -24,7 +24,7 @@ Run each command once and keep its full output in a temp file. Never fix anythin
 - `<dir>/<pack>.findings.json`: the findings shape of the nose skill's check brief, at most 10 items. The alpha writes that shape out here in full; the pack does not read the nose brief itself.
 
 ## Pups
-Per finding one pup (Sonnet 5.5) that gets only the command and the claim, reruns the command, and says whether it still fails and what it saw. Record that as the confirmation. If a pup start is refused for maxPups, wait until one finishes, then start the next.
+Per finding one pup (on the build model; the alpha puts its name in this brief) that gets only the command and the claim, reruns the command, and says whether it still fails and what it saw. Record that as the confirmation. If a pup start is refused for maxPups, wait until one finishes, then start the next.
 
 Never `sleep` to wait: pups report back and you are woken when they end. Questions go to `ask_alpha`, never to the user.
 

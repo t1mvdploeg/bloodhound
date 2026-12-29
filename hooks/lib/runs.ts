@@ -1,5 +1,5 @@
-import { LIMITS } from './types'
-import type { AlphaFile, Limits, PackFile, RunFile, Verdict } from './types'
+import { LIMITS, MODELS } from './types'
+import type { AlphaFile, Limits, Models, PackFile, RunFile, Verdict } from './types'
 
 // Loose on purpose: every function only needs fs and env of the engine's `$`.
 type Dollar = {
@@ -129,15 +129,22 @@ export function cleanLimits(raw: unknown): Partial<Limits> {
 }
 // A bad run.json value (null, NaN) must never switch a guard off.
 export const limitsFor = (run: RunFile | null): Limits => ({ ...LIMITS, ...cleanLimits(run?.limits) })
-export async function readKennel($: Dollar): Promise<{ limits: Partial<Limits>; maxHeavy: number }> {
+// The first character is a letter or digit: the name lands on a command line and must not read as a flag.
+export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,59}$/
+export const cleanModels = (raw: unknown): Partial<Models> =>
+  Object.fromEntries(Object.keys(MODELS).map((k) => [k, (raw as any)?.[k]]).filter(([, v]) => typeof v === 'string' && MODEL_NAME.test(v)))
+export const modelsFor = (run: RunFile | null): Models => ({ ...MODELS, ...cleanModels(run?.models) })
+export async function readKennel($: Dollar): Promise<{ limits: Partial<Limits>; maxHeavy: number; models?: Partial<Models> }> {
   try {
     const j = JSON.parse((await $.fs.read(`${await root($)}/kennel.json`)).replace(/^﻿/, ''))
-    return { limits: cleanLimits(j?.limits), maxHeavy: inBounds('maxHeavy', j?.maxHeavy) ? j.maxHeavy : 2 }
+    const models = cleanModels(j?.models)
+    return { limits: cleanLimits(j?.limits), maxHeavy: inBounds('maxHeavy', j?.maxHeavy) ? j.maxHeavy : 2, ...(Object.keys(models).length ? { models } : {}) }
   } catch { return { limits: {}, maxHeavy: 2 } }
 }
 export function capsLine(run: RunFile): string {
   const l = limitsFor(run)
-  return `Caps: maxPack ${l.maxPack}, maxPups ${l.maxPups}, maxHeavy ${run.maxHeavy ?? 2}.`
+  const m = modelsFor(run)
+  return `Caps: maxPack ${l.maxPack}, maxPups ${l.maxPups}, maxHeavy ${run.maxHeavy ?? 2}.\nModels: build ${m.build}, review ${m.review}, search ${m.search}.`
 }
 
 export const newPack = (name: string, extra: Partial<PackFile> = {}): PackFile => ({

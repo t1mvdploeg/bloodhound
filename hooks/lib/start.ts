@@ -1,7 +1,8 @@
 // start_pack: the steps the alpha did by hand (worktree, settings copy, brief, `claude --bg` in the right folder) in one tool.
-import { appendLog, readPack, runDir, safeId, SAFE_CWD } from './runs'
+import { appendLog, locked, MODEL_NAME, modelsFor, modifyJson, readPack, readRun, runDir, safeId, SAFE_CWD } from './runs'
 import { heldBy, isFullHash } from './pack'
-import { worktreeHead } from './git'
+import { halfMade, worktreeHead } from './git'
+import type { RunFile } from './types'
 
 type Dollar = any
 type Res = Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }>
@@ -23,10 +24,61 @@ async function claudeExe($: Dollar): Promise<string[] | null> {
   return null
 }
 
-async function run($: Dollar, argv: string[], cwd: string): Promise<{ exitCode: number; stdout: string; stderr: string } | null> {
-  return Promise.resolve().then(() => $.process.run(argv, { cwd, timeoutMs: 60_000 })).catch(() => null)
+async function run($: Dollar, argv: string[], cwd: string, timeoutMs = 60_000): Promise<{ exitCode: number; stdout: string; stderr: string } | null> {
+  return Promise.resolve().then(() => $.process.run(argv, { cwd, timeoutMs })).catch(() => null)
 }
 const firstLine = (r: { stdout: string; stderr: string } | null) => (r ? `${r.stderr}\n${r.stdout}` : 'could not run').trim().split(/\r?\n/)[0]?.slice(0, 200) ?? ''
+
+// A checkout of a big repo takes minutes (600 s is the engine's most). A killed one leaves a worktree that looks
+// usable, so it goes; if even that fails, its lock still gives it away (halfMade).
+const CHECKOUT_MS = 600_000
+async function addWorktree($: Dollar, project: string, cwd: string, args: string[]) {
+  const r = await run($, ['git', '-C', project, 'worktree', 'add', ...args], project, CHECKOUT_MS)
+  if (!r) await run($, ['git', '-C', project, 'worktree', 'remove', '-f', '-f', cwd], project, CHECKOUT_MS)
+  return r
+}
+const halfDeny = (cwd: string) => `bloodhound: ${cwd} is half-made (a checkout was cut off, or still runs). If nothing is making it: git worktree remove -f -f "${cwd}", then retry.`
+// Why no worktree may be made in this project, or null.
+async function notIgnored($: Dollar, project: string): Promise<string | null> {
+  const r = await run($, ['git', '-C', project, 'check-ignore', '-q', '.claude/worktrees/x'], project)
+  if (r?.exitCode === 0) return null
+  return r?.exitCode === 1
+    ? `bloodhound: .claude/worktrees/ is not git-ignored. Add the line .claude/worktrees/ to ${project}/.gitignore, then retry.`
+    : `bloodhound: git check-ignore failed in ${project}: ${firstLine(r)}`
+}
+
+// The one worktree the research and check packs of a hunt share: detached, and always on the commit kept in run.json.
+export async function reportWorktree($: Dollar, run_: string, project: string): Promise<string | null> {
+  const cwd = `${project}/.claude/worktrees/reports-${run_}`
+  return locked(`report:${cwd}`, async () => {
+    if (await halfMade($, cwd)) return halfDeny(cwd)
+    const kept = (await readRun($, run_).catch(() => null))?.reportCommit
+    const at = kept && isFullHash(kept) ? kept : null
+    let head = await worktreeHead($, cwd)
+    const fresh = !head
+    if (fresh) {
+      const no = await notIgnored($, project)
+      if (no) return no
+      const r = await addWorktree($, project, cwd, ['--detach', cwd, ...(at ? [at] : [])])
+      if (r?.exitCode !== 0) return `bloodhound: git worktree add failed for the report worktree: ${firstLine(r)}`
+      head = await worktreeHead($, cwd)
+      if (!head) return `bloodhound: made ${cwd} but cannot read its HEAD.`
+    }
+    if (!at) await modifyJson<RunFile>($, `${await runDir($, run_)}/run.json`, (x) => x && { ...x, reportCommit: head! })
+    if (fresh) await appendLog($, run_, `${new Date(await $.clock.now()).toISOString()} report worktree ${cwd} made at ${head}`).catch(() => {})
+    else if (!at) await appendLog($, run_, `${new Date(await $.clock.now()).toISOString()} report worktree ${cwd} is at ${head}`).catch(() => {})
+    return null
+  })
+}
+
+// The report folder of this hunt in this project, or null: `cwd` may be relative to the alpha's folder.
+export async function reportCwdProject($: Dollar, run_: string, cwd: string): Promise<string | null> {
+  const tail = `.claude/worktrees/reports-${run_}`
+  if (!fwd(cwd).endsWith(tail)) return null
+  const here = fwd(String(await $.session.cwd()))
+  const full = /^([A-Za-z]:)?\//.test(fwd(cwd)) ? fwd(cwd) : `${here}/${fwd(cwd)}`
+  return full.toLowerCase() === `${here}/${tail}`.toLowerCase() ? here : null
+}
 
 export async function onStartPack($: Dollar, run_: string, e: any): Res {
   const name = String(e.pack ?? '')
@@ -54,20 +106,24 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
   if (!project || !SAFE_CWD.test(cwd) || cwd.split('/').includes('..') || (!noGit && !cwd.endsWith(`/.claude/worktrees/${folder}`)))
     return { deny: `bloodhound: ${cwd} is not .claude/worktrees/${folder}; start this pack by hand (see the alpha skill).` }
   if (project.toLowerCase() !== here.toLowerCase()) return { deny: `bloodhound: ${cwd} is not in this project (${here}).` }
-  const model = typeof e.model === 'string' && e.model.trim() ? e.model.trim() : p.model
-  if (model && !/^[A-Za-z0-9._:\[\]-]{1,60}$/.test(model)) return { deny: 'bloodhound: that model name is not valid.' }
+  const role = p.kind === 'check' ? 'review' : 'build'
+  const model = (typeof e.model === 'string' && e.model.trim()) || p.model || modelsFor(await readRun($, run_).catch(() => null))[role]
+  if (!MODEL_NAME.test(model)) return { deny: 'bloodhound: that model name is not valid.' }
   const exe = await claudeExe($)
   if (!exe) return { deny: 'bloodhound: claude.exe not found; start the pack by hand (see the alpha skill).' }
 
   // A build pack gets its worktree here, unless a restart finds it already there.
   let made = ''
   if (p.kind === 'build') {
+    if (await halfMade($, cwd)) return { deny: halfDeny(cwd) }
     if (!(await worktreeHead($, cwd))) {
+      const no = await notIgnored($, project)
+      if (no) return { deny: no }
       const branch = `bloodhound/${run_}/${name}`
-      const fresh = await run($, ['git', '-C', project, 'worktree', 'add', cwd, '-b', branch, ...(from ? [from] : [])], project)
+      const fresh = await addWorktree($, project, cwd, [cwd, '-b', branch, ...(from ? [from] : [])])
       // The branch survives a removed worktree (an earlier start): only then use it again; any other error is shown.
       const exists = fresh?.exitCode !== 0 && /already exists/i.test(`${fresh?.stderr ?? ''}`)
-      const again = exists ? await run($, ['git', '-C', project, 'worktree', 'add', cwd, branch], project) : fresh
+      const again = exists ? await addWorktree($, project, cwd, [cwd, branch]) : fresh
       if (again?.exitCode !== 0) return { deny: `bloodhound: git worktree add failed: ${firstLine(again)}` }
       // An old branch tip is not the commit asked for (an integration commit made since).
       if (from && (await worktreeHead($, cwd)) !== from.toLowerCase())
@@ -76,8 +132,9 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
     } else if (from && (await worktreeHead($, cwd)) !== from.toLowerCase()) {
       return { deny: `bloodhound: the worktree ${cwd} already exists on another commit than ${from}. Remove it or start without from.` }
     }
-  } else if (!noGit && !(await worktreeHead($, cwd))) {
-    return { deny: `bloodhound: the report worktree ${cwd} does not exist yet; make it first (see Report worktree in the alpha skill).` }
+  } else if (!noGit) {
+    const no = await reportWorktree($, run_, project)
+    if (no) return { deny: no }
   }
 
   // The worktree has no .claude/ (git-ignored): the project's local settings go along, never over a file already there.
@@ -91,7 +148,7 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
   // A research or check pack is adopted by the marker line; a build pack by its worktree folder.
   const marker = p.kind === 'build' ? '' : `bloodhound pack ${name} run ${run_}\n`
   const prompt = `${marker}Your brief is in ${path}. Read it in full now and follow it.`
-  const r = await run($, [...exe, '--bg', '--name', `bh-${name}`, ...(model ? ['--model', model] : []), '--permission-mode', 'auto', prompt], cwd)
+  const r = await run($, [...exe, '--bg', '--name', `bh-${name}`, '--model', model, '--permission-mode', 'auto', prompt], cwd)
   // A run that timed out may still have started the session: never send the alpha to a second, manual start then.
   if (!r) return { deny: `bloodhound: claude --bg did not answer in time in ${cwd}. It may have started: check claude agents (a bh-${name} session) before you start it again.` }
   if (r.exitCode !== 0) return { deny: `bloodhound: claude --bg failed in ${cwd}: ${firstLine(r)}. Is the folder trusted? Ask the user to run claude there once.` }

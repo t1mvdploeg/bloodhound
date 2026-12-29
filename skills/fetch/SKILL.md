@@ -29,14 +29,14 @@ Before starting, say in one line how heavy the hunt is (packs x pups, models per
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+1. Call `start_run({ goal, mandate, criteria, decisions, answers })`. Criteria: every field of every item has a source, coverage is complete for the scope, no contradiction left open. `<report worktree>` below is the absolute path of the report worktree (see Report worktree in the alpha skill): `add_pack` makes it.
 2. Per domain, register the pack right before you start it (open packs count toward `maxPack`; keep the other domains in your own list): `add_pack({ name: <domain>, kind: 'research', cwd: <report worktree>, fields, report: 'docs/research/<topic>/<domain>.md' })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/research-brief.md` to a file in the run folder, `briefs/<domain>.md`. Its FIRST line must be exactly `bloodhound pack <domain> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
-4. Start the pack with `start_pack({ pack, brief })` (see the alpha skill): it starts the session in the report worktree, with the marker line first; the brief file you wrote is written again with the same text. In a project without git, register the pack with `cwd: <project root>`: `start_pack` then starts it there. Only when that fails, from the project root, start the pack in the report worktree by hand (`<cwd>` is `<report worktree>`; stay in the project root, see the alpha skill) with the file's content. Bash: `(cd "<cwd>" && claude --bg --name bh-<domain> --model sonnet --permission-mode auto "$(cat "<file>")")`. PowerShell: `Push-Location "<cwd>"; try { claude --bg --name bh-<domain> --model sonnet --permission-mode auto (Get-Content -Raw "<file>") } finally { Pop-Location }`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
+4. Start the pack with `start_pack({ pack, brief })` (see the alpha skill): it starts the session in the report worktree, with the marker line first; the brief file you wrote is written again with the same text. In a project without git, register the pack with `cwd: <project root>`: `start_pack` then starts it there. Only when that fails, from the project root, start the pack in the report worktree by hand (`<cwd>` is `<report worktree>`; stay in the project root, see the alpha skill) with the file's content. Bash: `(cd "<cwd>" && claude --bg --name bh-<domain> --model <model> --permission-mode auto "$(cat "<file>")")`. PowerShell: `Push-Location "<cwd>"; try { claude --bg --name bh-<domain> --model <model> --permission-mode auto (Get-Content -Raw "<file>") } finally { Pop-Location }`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 
-The pack starts up to `maxPups` pups (Sonnet 5.5) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files (plus a handover file at its context limit): `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
+The pack starts up to `maxPups` pups (on the build model) that search the web (search and fetch) and read the user's own files (pdf, spreadsheets, notes). No browser automation. It writes two files (plus a handover file at its context limit): `<domain>.md` (the report) and `<domain>.sources.json` next to it (one value per item and field, each with a source and date, or `notFound` with what was tried). `done` is refused while any field lacks a source; the refusal lists the gaps.
 
 ## Review
 
@@ -48,11 +48,11 @@ On `<name> signed off for review.` read the report and the sources file yourself
 
 Give the result only with `verdict({ pack, approved, notes })`. A rejection carries a numbered list: each point names the item, what is wrong and what to do. After a second rejection the result says to ask the user: stop and ask, with a PushNotification.
 
-Answers to a pack's questions, re-briefs and extra work go with `tell_pack({ pack, text })`, not SendMessage: the text goes into the pack's rules as "Last message from the alpha", the only place the pack trusts as yours (a new message replaces the last).
+Answers to a pack's questions, re-briefs and extra work go with `tell_pack({ pack, text })`, not SendMessage: the text goes into the pack's rules under "Messages from the alpha" (the last ten), the only place the pack trusts as yours.
 
 ## Finish
 
-When every pack is approved, write `docs/research/<topic>/overview.md` yourself: the answer to the main question first, then a comparison across the domains, contradictions you settled and how, open gaps, and links to the domain reports. Then follow Finish in the alpha skill (`stop_run`, cleanup, one summary to the user). Do not commit or push unless the user asks.
+When every pack is approved, write `docs/research/<topic>/overview.md` yourself: the answer to the main question first, then a comparison across the domains, contradictions you settled and how, open gaps, and links to the domain reports. In that summary, offer the result as a PDF report (`/bloodhound:report docs/research/<topic>`). Then follow Finish in the alpha skill (`stop_run`, cleanup, one summary to the user). Do not commit or push unless the user asks.
 
 ## Handover
 

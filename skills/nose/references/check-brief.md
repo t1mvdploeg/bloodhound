@@ -50,7 +50,7 @@ No findings of taste (naming, style) and no "might be". A finding without a scen
 `items` may be empty (a clean result is valid); `scope` may not. Write the file as you go. At most 10 findings: keep the most severe and list the rest in one line in the report.
 
 ## Confirm every finding
-Start one pup per finding (Opus 5.5 unless the alpha named another model), and give it only this prompt:
+Start one pup per finding (on the model the alpha names in this brief, else `opus`), and give it only this prompt:
 
 > Here is a claim about this code: <title> at <where>. Scenario: <scenario>. Read the code (for a pr or range scope with `git show <head>:<path>`, never the working tree) and say whether it holds, with what you saw. Read only: do not run the project's app or its code, do not edit, install or commit, and touch no real data. You do not get the finder's reasoning.
 

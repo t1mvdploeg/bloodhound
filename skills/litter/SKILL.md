@@ -13,12 +13,13 @@ You are the alpha of a variants hunt. The hunt mechanics are those of the `blood
 
 Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. Settle, besides the questions the alpha skill always asks:
 - the subject (a screen, logo, component), as a short slug, for example `landing`;
+- the medium (image, HTML page, working screen, PDF, document), where it is read or used, and whether there is an earlier example it should be like;
 - how many variants: default 3, at most `maxPack` at once (the `Caps:` line of `start_run`);
 - what differs between them (for example layout, tone, density). One line per variant.
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every variant is finished and presentable, shows its screenshots, and differs from the others as agreed.
+1. Call `start_run({ goal, mandate, criteria, decisions, answers })`. Criteria: every variant is finished and presentable, shows its screenshots, and differs from the others as agreed.
 2. Say in one line how heavy the hunt is (packs, model, roughly how many hours), before registering the first pack.
 3. Per variant, label `3A`, `3B`, `3C`, register a build pack right before you start it (open packs count toward `maxPack`; keep the other variants in your own list): `add_pack({ name: 'v3a', kind: 'build', cwd: <project>/.claude/worktrees/bh-v3a, evidence: 'screens' })`. Names are letters, digits, `_` and `-`; the cwd must end in `.claude/worktrees/bh-<name>`. Optional `model` is available. Mockup packs skip `verify`: this is the one exception to the alpha rule that every build pack with tests gets one.
 4. Start each pack as the alpha skill says (worktree, settings copy, brief in `briefs/<name>.md`, `claude --bg`). Its brief says: write only in `mockups/<subject>/round-<n>/<letter>/` (`<n>` is the gallery round, `<letter>` is `a`, `b`, `c`); do not touch the real site; at sign-off pass the screenshot paths in `screens` with `done`.

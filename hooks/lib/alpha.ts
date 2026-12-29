@@ -4,14 +4,17 @@ import { LIMITS } from './types'
 import type { AlphaFile, Limits, PackFile, RunFile } from './types'
 import { alphaAlive, needsHandover, rollCost, summaryLine, usageAction } from './rules'
 import { howls, startable } from './heartbeat'
-import { appendLog, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, modifyPack, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
+import { intake, QUESTIONS } from './intake'
+import { appendLog, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, modelsFor, listPacks, newPack, readAlpha, readPack, readRun, modifyPack, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
 import { getRole, setRole } from './role'
 import { openPanes } from './panes'
 import { stop } from './commands'
 import { BAD_COMMIT, esc, isFullHash } from './pack'
 import { worktreeHead } from './git'
 import { stopPorts, stopSession } from './sessions'
-import { onStartPack } from './start'
+import { onStartPack, reportCwdProject, reportWorktree } from './start'
+import { onGuard } from './guard'
+import { lateNotice, onHandoverAlpha, takeoverNotice } from './handover'
 
 type On = Parameters<Register>[0]
 // Loose on purpose (like pack.ts): the functions are tested with an in-memory `$`.
@@ -24,6 +27,8 @@ export const START_PACK = 'mcp__bloodhound__start_pack'
 export const VERDICT = 'mcp__bloodhound__verdict'
 export const TELL = 'mcp__bloodhound__tell_pack'
 const RESUME_GRACE_MS = 120_000
+// A pack that waits this long for the alpha is told to the user: the alpha itself may be what hangs.
+const WAIT_MS = 15 * 60_000
 const EMPTY = { contextPct: null, usage: { fiveHour: null, week: null, resetsAt: null }, paused: null }
 
 // null unless this session is the alpha of a run.
@@ -43,8 +48,9 @@ export async function currentAlphaRun($: Dollar): Promise<string | { deny: strin
 }
 
 // Notices go through the model (the alpha skill decides), all of one tick in one submit; a failed submit must not break the tick.
-async function wake($: Dollar, notices: string[]): Promise<void> {
-  if (notices.length) await $.prompt.submit({ text: notices.join('\n') }).catch(() => {})
+// Not awaited: a submit waits for an idle session, and a hung alpha must not stop the ticks.
+function wake($: Dollar, notices: string[]): void {
+  if (notices.length) void $.prompt.submit({ text: notices.join('\n') }).catch(() => {})
 }
 
 // A handover (onResume) may have written a new sessionName since the tick read alpha.json: never write the old one back.
@@ -97,6 +103,8 @@ export async function tick($: Dollar): Promise<void> {
   if (a.sessionName !== (await $.session.id())) {
     await setRole($, { role: 'none', run: null, name: null })
     stopTimer()
+    const took = takeoverNotice(run)
+    if (took) wake($, [took])
     return
   }
   const now = await $.clock.now()
@@ -108,11 +116,11 @@ export async function tick($: Dollar): Promise<void> {
     // A failed or refused stop leaves the hunt running: keep the timer, log it and tell the alpha to stop it itself.
     if (!r || !r.stopped) {
       await appendLog($, run, `${new Date(now).toISOString()} stop request from bloodhound-desk failed`).catch(() => {})
-      await wake($, ['[bloodhound] the user asked to stop the hunt from bloodhound-desk, but the stop failed. Call stop_run.'])
+      wake($, ['[bloodhound] the user asked to stop the hunt from bloodhound-desk, but the stop failed. Call stop_run.'])
       return
     }
     stopTimer()
-    await wake($, [`[bloodhound] the user stopped the hunt from bloodhound-desk. Tell the user, then do the cleanup list:\n${r.text}`])
+    wake($, [`[bloodhound] the user stopped the hunt from bloodhound-desk. Tell the user, then do the cleanup list:\n${r.text}`])
     return
   }
   const l = limitsFor(rf)
@@ -175,8 +183,11 @@ export async function tick($: Dollar): Promise<void> {
   }
 
   if (needsHandover(ctx, l)) {
-    if (!n.handover) { n.handover = true; notices.push(`[bloodhound] your context is at ${ctx}%. Write the handover and start a fresh alpha (see the alpha skill).`) }
+    if (!n.handover) { n.handover = true; notices.push(`[bloodhound] your context is at ${ctx}%. Call handover_alpha with the handover text (see the alpha skill).`) }
   } else n.handover = false
+
+  const late = lateNotice(run, now)
+  if (late) notices.push(late)
 
   // A stuck pack tells the alpha itself (pack.ts onStop); no second notice here.
   // Heartbeat notices: each pack flag is written before its wake, like the alpha flags below.
@@ -184,12 +195,29 @@ export async function tick($: Dollar): Promise<void> {
   // No howls while the run is paused (or just resumed): silence is expected until the packs got their wake.
   if (!a.paused && !next.paused) for (const h of howls(packs, now, l)) { notices.push(h.text); marks.push([h.name, { howlAt: new Date(now).toISOString() }]) }
   for (const h of startable(packs)) { notices.push(h.text); marks.push([h.name, { canStart: true }]) }
+  // A wait starts when a tick first sees it; a new question, sign-off, answer or verdict is a new wait.
+  const waits: NonNullable<typeof n.waits> = {}
+  const waited: string[] = []
+  for (const p of packs.filter((p) => p.status === 'review' || p.status === 'waiting')) {
+    const key = `${p.status} ${(p.status === 'waiting' ? p.question : p.signedCommit) ?? ''} ${p.alphaMessages?.at(-1)?.at ?? ''}`
+    const w = n.waits?.[p.name]?.key === key ? { ...n.waits[p.name]! } : { key, since: new Date(now).toISOString() }
+    // A usage pause is no waiting for the alpha: the clock starts again after it.
+    if (a.paused || next.paused) w.since = new Date(now).toISOString()
+    else if (!w.told && now - Date.parse(w.since) > WAIT_MS) { w.told = true; waited.push(p.name) }
+    waits[p.name] = w
+  }
+  n.waits = waits
   if (!(await save($, run, a, next))) return // flags first: a crash in a notice must not repeat it
+  for (const name of waited) {
+    const text = `${name} has waited 15 min for the alpha`
+    void Promise.resolve().then(() => $.ui.notify(`bloodhound: ${text}`)).catch(() => {})
+    await appendLog($, run, `${new Date(now).toISOString()} ${text}`).catch(() => {})
+  }
   for (const [name, flag] of marks) {
     // Re-read so a pack's own write between listPacks and now is not lost; updatedAt and sessionId stay as they are.
     await modifyPack($, run, name, (p) => ({ ...p, notified: { ...p.notified, ...flag } }))
   }
-  await wake($, notices)
+  wake($, notices)
 }
 
 let timer: { cancel: () => void } | null = null
@@ -212,6 +240,8 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
   if (['pack', 'retired'].includes((await getRole($)).role)) return PACK_DENY
   const cur = await currentRun($)
   if (cur) return { result: `A run is active: ${cur}. Use resume_run.` }
+  const asked = intake(e.answers)
+  if ('deny' in asked) return asked
   const now = await $.clock.now()
   const iso = new Date(now).toISOString()
   const goal = String(e.goal ?? '')
@@ -222,7 +252,7 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
   const given = cleanLimits(e.limits)
   const limits: Partial<Limits> = { ...k.limits, ...given }
   for (const key of ['maxPack', 'maxPups'] as const) if (given[key] != null) limits[key] = Math.min(given[key]!, k.limits[key] ?? LIMITS[key])
-  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy }
+  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy, answers: asked.answers, models: modelsFor({ models: k.models } as RunFile) }
   await writeJson($, `${dir}/run.json`, run)
   await appendLog($, id, `${iso} run started: ${goal}`)
   await setCurrentRun($, id)
@@ -263,8 +293,19 @@ export async function onResume($: Dollar, e: any): Promise<{ result: string; den
     await $.fs.write(`${await runDir($, id)}/handover-${new Date(await $.clock.now()).toISOString().replace(/[:.]/g, '-')}.md`, handover)
     await $.fs.write(hp, '')
   }
-  const out = `${handover}
-${summaryLine(await listPacks($, id), await readAlpha($, id))}`.trim()
+  const packs = await listPacks($, id)
+  const log: string = await $.fs.read(`${await runDir($, id)}/log.md`).catch(() => '')
+  const short = (t: string, max: number) => esc(t).split('\n').join(' ').slice(0, max)
+  // Before 0.13 (no answers in run.json) the alpha did not tag the user's corrections.
+  const untagged = run.answers ? '' : `This hunt started before 0.13.0: the user's corrections may not be tagged "user decision", so read all of ${await runDir($, id)}/log.md.`
+  const out = [handover.trim(), summaryLine(packs, await readAlpha($, id)),
+    ...packs.map((p) => {
+      const commit = p.pinned ?? p.signedCommit
+      const asked = ['waiting', 'review'].includes(p.status) && p.question
+      return `- ${p.name}: ${p.kind}, ${p.status}${commit ? `, commit ${short(commit, 64)}` : ''}${asked ? `, asked: ${short(p.question!, 200)}` : ''}`
+    }),
+    ...(log.trim() ? ['Last lines of log.md:', ...log.trim().split('\n').slice(-10).map((l) => short(l, 300))] : []), untagged].filter(Boolean).join('\n')
+  await appendLog($, id, `${new Date(await $.clock.now()).toISOString()} hunt resumed by a new alpha (session ${String(await $.session.id()).slice(0, 8)})`).catch(() => {})
   return { result: `${out}
 ${capsLine(run)}` }
 }
@@ -273,14 +314,15 @@ ${capsLine(run)}` }
 export async function alphaStart($: Dollar): Promise<void> {
   // Tools in every session, behind ToolSearch (a plain session becomes the alpha by finding start_run); the alpha itself has them in its tool list.
   const isDeferred = !(await alphaRun($))
-  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
+  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, answers: { type: 'object', description: `The user\'s answers, one non-empty string each: ${Object.entries(QUESTIONS).map(([k, q]) => `${k} (${q})`).join(' ')} The call is refused without it. Never an answer the user did not give; "Not asked, the user said earlier: ..." is valid.` }, decisions: { type: 'array', items: { type: 'string' } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
   await $.tool.register({ name: 'resume_run', description: 'Resume an existing bloodhound run as its alpha session.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, isDeferred })
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
   await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: str, evidence: { type: 'string', enum: ['screens'] }, ports: { type: 'array', items: { type: 'integer' }, description: 'Dev-server ports this pack (and its pups) may use; on approval the mod stops what listens there.' } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
   await $.tool.register({ name: 'start_pack', description: 'Start a registered pack: makes a build pack its worktree (from a commit, if given) and copies the project local settings, writes the brief to the run folder and starts claude --bg in the pack folder.', inputSchema: { type: 'object', properties: { pack: str, brief: { type: 'string', description: 'The whole brief.' }, from: { type: 'string', description: 'Full commit hash a new build worktree starts from (default: the project HEAD).' }, model: str }, required: ['pack', 'brief'] }, isDeferred })
   await $.tool.register({ name: 'tell_pack', description: 'Send a message to a pack session (answers, re-briefs, extra work). The text goes into the rules the pack sees as from the alpha, also after a handover.', inputSchema: { type: 'object', properties: { pack: str, text: str }, required: ['pack', 'text'] }, isDeferred })
-  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str, tests: { type: 'object', description: 'Your own run of the verify command of the pack, needed to approve a pack that has one.', properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
+  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. A whole verdict on a build pack needs commit, a rejection too. With piece it judges one checkpoint and the pack keeps working.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: str, tests: { type: 'object', description: 'Your own run of the verify command of the pack, needed to approve a pack that has one.', properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
+  await $.tool.register({ name: 'handover_alpha', description: 'Hand the run to a fresh alpha (alpha only): writes handover.md and opens a new terminal that resumes the run.', inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The handover: state, open questions, status per pack, next steps, and every correction or preference the user gave.' }, force: { type: 'boolean', description: 'Open a terminal again after one that failed to start.' } }, required: ['text'] }, isDeferred })
   if (await alphaRun($)) { startTimer($); guardedTick($) }
 }
 
@@ -325,6 +367,10 @@ export async function onAddPack($: Dollar, e: any): Promise<{ result: string; de
       && !(p.status === 'planned' && p.dependsOn.some((d) => packs.find((x) => x.name === d)?.status !== 'approved'))).length
     if (open >= l.maxPack) return { deny: `bloodhound: maxPack ${l.maxPack} reached (${open} open). Wait until one is approved or stops; a new cap from /bloodhound:kennel applies to the next run.` }
   }
+  // Made here already: a check pack's HEAD is read below.
+  const reports = e.kind === 'build' ? null : await reportCwdProject($, run, String(e.cwd ?? ''))
+  const noReports = reports ? await reportWorktree($, run, reports) : null
+  if (noReports) return { deny: noReports }
   const headAtStart = e.kind === 'check' ? await worktreeHead($, String(e.cwd ?? '')) : null
   if (e.kind === 'check' && !headAtStart) return { deny: `bloodhound: a check pack needs a git project; could not read HEAD in ${e.cwd}.` }
   // A re-registration is a new brief: messages that belonged to the old one go, or they could contradict it.
@@ -347,14 +393,17 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   // A build pack's approval pins the commit it signed off with `done`: the alpha names it in full, another one is refused.
   const commit: string | null = e.commit == null ? null : String(e.commit)
   if (commit !== null && !isFullHash(commit)) return { deny: BAD_COMMIT }
-  if (whole && e.approved && p.kind === 'build') {
+  // A rejection belongs to a commit too: messages cross, and the pack may have signed off another one meanwhile.
+  if (whole && p.kind === 'build') {
     if (commit === null) return { deny: `bloodhound: give the commit you reviewed (${p.signedCommit ?? 'none signed'}) in full.` }
-    if (p.signedCommit && commit.toLowerCase() !== p.signedCommit.toLowerCase()) return { deny: `bloodhound: ${p.name} signed off commit ${p.signedCommit}, not ${commit}. Approve that commit or reject.` }
+    if (p.signedCommit && commit.toLowerCase() !== p.signedCommit.toLowerCase()) return { deny: `bloodhound: ${p.name} signed off commit ${p.signedCommit}, not ${commit}. ${e.approved ? 'Approve that commit or reject.' : 'Review that commit, then give your verdict on it.'}` }
+  }
+  if (whole && e.approved && p.kind === 'build') {
     // The pack may have committed since it signed off (its new commit would be approved unseen): the worktree must still be on the reviewed commit.
     if (!p.cwd) return { deny: `bloodhound: ${p.name} has no working folder to check; ask it to rejoin or reject.` }
     const head = await worktreeHead($, p.cwd)
     if (!head) return { deny: `bloodhound: could not read ${p.name}'s worktree HEAD; check it and retry.` }
-    if (head !== commit.toLowerCase()) return { deny: `bloodhound: ${p.name}'s worktree HEAD is ${head}, not ${commit}. Review the current head or ask for a new sign-off.` }
+    if (head !== commit!.toLowerCase()) return { deny: `bloodhound: ${p.name}'s worktree HEAD is ${head}, not ${commit}. Review the current head or ask for a new sign-off.` }
   }
   // A verify pack is approved only on the alpha's own run of the tests on the approved commit.
   const t = e.tests
@@ -374,7 +423,9 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   if (whole && (now?.status !== 'review' || now?.signedCommit !== p.signedCommit)) return { deny: `bloodhound: ${p.name} changed during your review (new commit or sign-off). Review it again.` }
   await writeVerdict($, run, v)
   // Locked re-read: the pack wrote its own progress meanwhile; only the verdict's fields are set.
-  await modifyPack($, run, p.name, (cur) => ({ ...cur, lastFromAlpha: v.notes, rejections, ...(whole ? { status: v.approved ? 'approved' : 'rejected', ...(v.approved ? { pinned: v.commit } : {}) } : {}) }))
+  await modifyPack($, run, p.name, (cur) => ({ ...cur, lastFromAlpha: v.notes, rejections,
+    // A later verdict overwrites the notes: a rejected piece also stays with the messages until the pack has seen it.
+    ...(piece && !v.approved ? { alphaMessages: [...(cur.alphaMessages ?? []), { at: v.at, text: `Checkpoint rejected (${piece}): ${v.notes}` }].slice(-MAX_MESSAGES) } : {}), ...(whole ? { status: v.approved ? 'approved' : 'rejected', ...(v.approved ? { pinned: v.commit } : {}) } : {}) }))
   const word = v.approved ? 'approved' : 'rejected'
   const where = piece ? ` piece ${esc(piece).split('\n').join(' ').slice(0, 120)}` : ''
   await appendLog($, run, `${v.at} verdict ${p.name}: ${word} (round ${v.round})${where}`).catch(() => {})
@@ -448,4 +499,7 @@ export function registerAlpha(on: On): void {
   on('tool.call', { tool: START_PACK }, ($, e) => startPack($, e)).catch(() => ({ deny: 'bloodhound: start_pack failed; start the pack by hand (see the alpha skill).' }))
   on('tool.call', { tool: VERDICT }, ($, e) => onVerdict($, e)).catch(() => ({ deny: 'bloodhound: verdict failed.' }))
   on('tool.call', { tool: TELL }, ($, e) => onTellPack($, e)).catch(() => ({ deny: 'bloodhound: tell_pack failed.' }))
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => onGuard($, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => onGuard($, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'mcp__bloodhound__handover_alpha' }, async ($, e) => { const run = await currentAlphaRun($); return typeof run === 'string' ? onHandoverAlpha($, run, e) : run }).catch(() => ({ deny: 'bloodhound: handover_alpha failed; hand over by hand (see the alpha skill).' }))
 }

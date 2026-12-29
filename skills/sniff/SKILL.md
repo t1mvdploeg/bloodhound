@@ -25,7 +25,7 @@ Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skip
 - whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs, and the overview says so;
 - the checks: the test command (from `package.json`, `Cargo.toml`, the project's CLAUDE.md, or ask) and `scripts/leak-check.mjs` if the project has one, with its arguments;
 - the oplevercheck: only if the skill `oplevercheck-website` is installed and the project is a site. Offer it; it is not part of the plugin;
-- the models: angle, flow and oplevercheck packs and their confirm pups Opus 5.5; the checks pack Sonnet 5.5.
+- the models: angle, flow and oplevercheck packs and their confirm pups the review model; the checks pack the build model (pass it as `add_pack({ model })`: a check pack starts on the review model otherwise).
 
 Name a topic slug (for example `v1-2-release`). Every report goes to `docs/release/<topic>/` in the project; `<dir>` in the briefs below is `docs/release/<topic>`.
 
@@ -35,7 +35,7 @@ Before starting, say in one line how heavy the hunt is (packs, up to 10 findings
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part ran or is named as not checked, every finding has a scenario or screenshot and a confirmation, the overview says ready or not ready with the reason. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+1. Call `start_run({ goal, mandate, criteria, decisions, answers })`. Criteria: every part ran or is named as not checked, every finding has a scenario or screenshot and a confirmation, the overview says ready or not ready with the reason. `<report worktree>` below is the absolute path of the report worktree (see Report worktree in the alpha skill): `add_pack` makes it.
 2. Register each pack right before you start it (`kind: 'check'`, `cwd: <report worktree>`; open packs count toward `maxPack`; keep the rest in your own list):
    - per angle: `add_pack({ name: <angle>, kind: 'check', cwd, report: 'docs/release/<topic>/<angle>.md', model })`, brief per `../nose/references/check-brief.md`;
    - per flow: `add_pack({ name: <flow>, kind: 'check', cwd, report: 'docs/release/<topic>/<flow>.md', evidence: 'screens', model })`, brief per `../trail/references/qa-brief.md` (`<pack>` = `<flow>`);
@@ -58,7 +58,9 @@ When every pack is approved, write `docs/release/<topic>/overview.md` yourself:
 3. The confirmed findings by severity (critical first), each with the part, where or the steps, and the scenario or screenshot.
 4. The rejected findings in a line each.
 
-Without `fix`, give the user the overview and follow Finish in the alpha skill.
+Then make the report as a PDF next to `overview.md` (also when it says `Ready`): follow the `bloodhound:report` skill, kind `release`, and ask no questions. Its `state` is the first words of the overview, the parts that did not run go in `text`, and every red part (a failing check too) has its finding. If no PDF can be made, say so in one line and go on.
+
+Without `fix`, give the user the overview and the report and follow Finish in the alpha skill.
 
 ## Fix and retest (with `fix`)
 
@@ -69,7 +71,7 @@ Without `fix`, give the user the overview and follow Finish in the alpha skill.
    - flow part: as in the trail skill's Fix and retest (temporary server from the worktree on a free port that is not in the user's port list, one at a time), with the report path above.
    While a retest runs against a build pack's fix, give that build pack no new work: a new commit there would move what the retest checks.
 3. Green means the part is done; red means a new fix round on the same build pack and a retest with the next `<n>`. After 3 rounds for one part, ask the user.
-4. Add the retests to `overview.md`. Parts fixed this way say `green after fix, not merged`: merging waits for the user.
+4. Add the retests to `overview.md`, and make the report again. Parts fixed this way say `green after fix, not merged`: merging waits for the user.
 
 Then follow Finish in the alpha skill. Do not commit or push unless the user asks. At finish, and when you stop or escalate early, tell the user in one line that a pack may have left a Chrome tab or window open, and stop every temporary server you started.
 

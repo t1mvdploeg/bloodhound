@@ -27,7 +27,7 @@ Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skip
 - where the rebuild goes: a folder in this project or a new project, and the test command for `verify`;
 - the fields per part: `what` (what it does), `where` (function, address, file or endpoint), `evidence` (the REA result it rests on), `confidence`, `openQuestions`; change them if the user wants something else;
 - `auto` or not, unless it was the last word;
-- the models: packs Opus 5.5 (reading decompiled code is judgement work), pups Sonnet 5.5.
+- the models: packs the review model (reading decompiled code is judgement work; pass it as `add_pack({ model })`), pups the build model.
 
 Name a topic slug (for example `vendor-sync-v3`). Reports go to `docs/reverse/<topic>/` in the user's project.
 
@@ -37,7 +37,7 @@ Before starting, say in one line how heavy the hunt is (parts, pups, rebuild pac
 
 ## Phase 1: the report
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: every part has every field with a source, every claim rests on REA evidence or a file, open questions are named; with a rebuild: every rebuild pack passes `verify`. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+1. Call `start_run({ goal, mandate, criteria, decisions, answers })`. Criteria: every part has every field with a source, every claim rests on REA evidence or a file, open questions are named; with a rebuild: every rebuild pack passes `verify`. `<report worktree>` below is the absolute path of the report worktree (see Report worktree in the alpha skill): `add_pack` makes it.
 2. Per part, register the pack right before you start it: `add_pack({ name: <part>, kind: 'research', cwd: <report worktree>, fields, report: 'docs/reverse/<topic>/<part>.md', model })`. Names are letters, digits, `_` and `-`.
 3. Write the brief per `references/dig-brief.md` to `briefs/<part>.md` in the run folder. Its FIRST line must be exactly `bloodhound pack <part> run <run-id>`. Never put the brief on the command line as typed text.
 4. Start the pack as in the fetch skill, with `start_pack({ pack, brief, model })`.

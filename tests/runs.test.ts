@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { appendLog, LOG_MAX, modifyJson, readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel } from '../hooks/lib/runs'
+import { appendLog, LOG_MAX, modifyJson, readJson, writeJson, listPacks, newPack, readPack, writePack, runDir, readVerdict, writeVerdict, limitsFor, slug, cleanLimits, readKennel, modelsFor } from '../hooks/lib/runs'
 import { getRole, setRole } from '../hooks/lib/role'
 import { LIMITS } from '../hooks/lib/types'
 
@@ -213,4 +213,12 @@ test('writeJson: a valid read-back that differs (a newer write of another proces
   await writeJson($, '/x.json', { a: 1 })
   expect(files['/x.json']).toBe('{"a":2}')
   expect(writes).toEqual(['/x.json.tmp', '/x.json'])
+})
+
+test('readKennel keeps valid model names only; modelsFor fills the aliases', async () => {
+  const files = { '/h/.claude/bloodhound/kennel.json': JSON.stringify({ models: { build: 'claude-sonnet-5-6', review: 'x y', search: '--resume', plan: 'opus' } }) }
+  const k = await readKennel(fake(files, { USERPROFILE: '/h' }).$)
+  expect(k.models).toEqual({ build: 'claude-sonnet-5-6' })
+  expect(modelsFor({ models: k.models } as any)).toEqual({ build: 'claude-sonnet-5-6', review: 'opus', search: 'haiku' })
+  expect(modelsFor({} as any)).toEqual({ build: 'sonnet', review: 'opus', search: 'haiku' })
 })

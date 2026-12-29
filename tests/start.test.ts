@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { onStartPack, projectOf } from '../hooks/lib/start'
+import { onStartPack, projectOf, reportWorktree } from '../hooks/lib/start'
 import { newPack } from '../hooks/lib/runs'
 
 // In-memory `$` like the other tests; process.run answers git and claude.
@@ -8,11 +8,11 @@ const DIR = `${ROOT}/runs/r1`
 const NOW = Date.parse('2026-12-19T12:00:00Z')
 const SHA = 'a1b2c3d4e5'.repeat(4)
 const WT = '/w/.claude/worktrees/bh-a'
-const setup = (pack: any = {}, o: { win?: boolean; gitFails?: boolean; bgFails?: boolean; exe?: boolean; branchExists?: boolean; oldTip?: boolean; timeout?: boolean } = {}) => {
+const setup = (pack: any = {}, o: { win?: boolean; gitFails?: boolean; bgFails?: boolean; exe?: boolean; branchExists?: boolean; oldTip?: boolean; timeout?: boolean; notIgnored?: boolean; slowGit?: boolean } = {}) => {
   const files: Record<string, string> = { [`${ROOT}/current`]: 'r1', '/w/.claude/settings.local.json': '{"x":1}' }
   files[`${DIR}/pack/a.json`] = JSON.stringify({ ...newPack('a'), kind: 'build', cwd: WT, status: 'planned', model: 'sonnet', ...pack })
   if (o.exe !== false) files['D:/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe'] = 'exe'
-  const runs: { argv: string[]; cwd?: string }[] = []
+  const runs: { argv: string[]; cwd?: string; timeoutMs?: number }[] = []
   const $ = {
     fs: {
       read: async (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p] as string },
@@ -24,8 +24,9 @@ const setup = (pack: any = {}, o: { win?: boolean; gitFails?: boolean; bgFails?:
     clock: { now: async () => NOW },
     session: { id: async () => 'alpha-1', cwd: async () => '/w' },
     process: { run: async (argv: string[], init: any) => {
-      runs.push({ argv, cwd: init?.cwd })
+      runs.push({ argv, cwd: init?.cwd, timeoutMs: init?.timeoutMs })
       if (argv[0] === 'git') {
+        if (argv.includes('check-ignore')) return { exitCode: o.gitFails ? 128 : o.notIgnored ? 1 : 0, stdout: '', stderr: o.gitFails ? 'fatal: not a git repository' : '' }
         if (o.gitFails) return { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' }
         if (o.branchExists && argv.includes('-b')) return { exitCode: 255, stdout: '', stderr: "fatal: a branch named 'bloodhound/r1/a' already exists" }
         files[`${WT}/.git`] = 'gitdir: /w/.git/worktrees/bh-a'; files['/w/.git/worktrees/bh-a/HEAD'] = o.oldTip ? 'f0e1d2c3b4'.repeat(4) : SHA
@@ -49,11 +50,11 @@ test('start_pack: worktree from a commit, settings copied, brief written, claude
   const s = setup()
   const r = await onStartPack(s.$, 'r1', { pack: 'a', brief: 'Build it.\nLine two.', from: SHA })
   expect(r.result).toBe(`Started pack a (session 1a2b3c4d) in ${WT}. New worktree on bloodhound/r1/a from ${SHA.slice(0, 12)}. Brief: ${DIR}/briefs/a.md.`)
-  expect(s.runs[0]).toEqual({ argv: ['git', '-C', '/w', 'worktree', 'add', WT, '-b', 'bloodhound/r1/a', SHA], cwd: '/w' })
+  expect(s.runs[1]).toEqual({ argv: ['git', '-C', '/w', 'worktree', 'add', WT, '-b', 'bloodhound/r1/a', SHA], cwd: '/w', timeoutMs: 600_000 })
   expect(s.files[`${WT}/.claude/settings.local.json`]).toBe('{"x":1}')
   expect(s.files[`${DIR}/briefs/a.md`]).toBe('Build it.\nLine two.\n')
   const bg = s.runs.find((x) => x.argv.includes('--bg'))!
-  expect(bg).toEqual({ argv: ['claude', '--bg', '--name', 'bh-a', '--model', 'sonnet', '--permission-mode', 'auto', `Your brief is in ${DIR}/briefs/a.md. Read it in full now and follow it.`], cwd: WT })
+  expect(bg).toEqual({ argv: ['claude', '--bg', '--name', 'bh-a', '--model', 'sonnet', '--permission-mode', 'auto', `Your brief is in ${DIR}/briefs/a.md. Read it in full now and follow it.`], cwd: WT, timeoutMs: 60_000 })
   expect(s.files[`${DIR}/log.md`]).toContain('pack a started (session 1a2b3c4d)')
 })
 
@@ -65,10 +66,9 @@ test('start_pack: on Windows claude.exe behind the npm shim is called, never cmd
   expect((await onStartPack(setup({}, { win: true, exe: false }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('claude.exe not found')
 })
 
-test('start_pack: a research pack gets the marker line and needs its report worktree', async () => {
+test('start_pack: a research pack gets the marker line', async () => {
   const rep = '/w/.claude/worktrees/reports-r1'
   const s = setup({ kind: 'research', cwd: rep })
-  expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('report worktree')
   s.files[`${rep}/.git`] = 'gitdir: /w/.git/worktrees/reports-r1'; s.files['/w/.git/worktrees/reports-r1/HEAD'] = SHA
   await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })
   expect(s.runs.find((x) => x.argv.includes('--bg'))!.argv.at(-1)).toBe(`bloodhound pack a run r1\nYour brief is in ${DIR}/briefs/a.md. Read it in full now and follow it.`)
@@ -97,7 +97,7 @@ test('start_pack: refusals', async () => {
   const run = live.$.process.run
   live.$.process.run = async (argv: string[], init: any) => (argv.includes('agents') ? { exitCode: 0, stdout: '[{"sessionId":"beefbeef-1"}]', stderr: '' } : run(argv, init))
   expect((await onStartPack(live.$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('claude stop beefbeef')
-  expect((await onStartPack(setup({}, { gitFails: true }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: git worktree add failed: fatal: not a git repository')
+  expect((await onStartPack(setup({}, { gitFails: true }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: git check-ignore failed in /w: fatal: not a git repository')
   expect((await onStartPack(setup({}, { bgFails: true }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('folder not trusted')
 })
 
@@ -125,12 +125,15 @@ test('start_pack: a pack file changed by its session cannot move the start elsew
 test('start_pack: an existing branch is reused only when git says so, and never on another commit than from', async () => {
   const s = setup({}, { branchExists: true })
   expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).result).toContain('New worktree on bloodhound/r1/a')
-  expect(s.runs.filter((x) => x.argv[0] === 'git').map((x) => x.argv.slice(4))).toEqual([['add', WT, '-b', 'bloodhound/r1/a'], ['add', WT, 'bloodhound/r1/a']])
+  expect(s.runs.filter((x) => x.argv.includes('add')).map((x) => x.argv.slice(4))).toEqual([['add', WT, '-b', 'bloodhound/r1/a'], ['add', WT, 'bloodhound/r1/a']])
   expect((await onStartPack(setup({}, { branchExists: true, oldTip: true }).$, 'r1', { pack: 'a', brief: 'b', from: SHA })).deny).toContain('already exists on another commit')
   // any other git error is shown as it is, without a second try
-  const g = setup({}, { gitFails: true })
-  await onStartPack(g.$, 'r1', { pack: 'a', brief: 'b' })
-  expect(g.runs.filter((x) => x.argv[0] === 'git').length).toBe(1)
+  const g = setup()
+  const real = g.$.process.run
+  let adds = 0
+  g.$.process.run = async (argv: string[], init: any) => (argv.includes('add') ? (adds++, { exitCode: 128, stdout: '', stderr: 'fatal: disk full' }) : real(argv, init))
+  expect((await onStartPack(g.$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: git worktree add failed: fatal: disk full')
+  expect(adds).toBe(1)
 })
 
 test('start_pack: a claude --bg that does not answer is not reported as a failure to start by hand', async () => {
@@ -142,4 +145,79 @@ test('start_pack: on Windows the native ~/.local/bin/claude.exe is tried first',
   s.files['/h/.local/bin/claude.exe'] = 'exe'
   await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })
   expect(s.runs.find((x) => x.argv.includes('--bg'))!.argv[0]).toBe('/h/.local/bin/claude.exe')
+})
+
+test('start_pack: the model is its own, else the pack\'s, else the run\'s for the kind', async () => {
+  const used = async (pack: any, extra: any = {}, run?: any) => {
+    const s = setup(pack)
+    if (run) s.files[`${DIR}/run.json`] = JSON.stringify(run)
+    const rep = '/w/.claude/worktrees/reports-r1'
+    s.files[`${rep}/.git`] = 'gitdir: /w/.git/worktrees/reports-r1'; s.files['/w/.git/worktrees/reports-r1/HEAD'] = SHA
+    await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b', ...extra })
+    const argv = s.runs.find((x) => x.argv.includes('--bg'))!.argv
+    return argv[argv.indexOf('--model') + 1]
+  }
+  const models = { build: 'b-1', review: 'r-1', search: 's-1' }
+  const rep = { cwd: '/w/.claude/worktrees/reports-r1', model: null }
+  expect(await used({}, { model: 'haiku' }, { models })).toBe('haiku')
+  expect(await used({}, {}, { models })).toBe('sonnet')
+  expect(await used({ model: null }, {}, { models })).toBe('b-1')
+  expect(await used({ kind: 'research', ...rep }, {}, { models })).toBe('b-1')
+  expect(await used({ kind: 'check', ...rep }, {}, { models })).toBe('r-1')
+  expect(await used({ kind: 'check', ...rep })).toBe('opus')
+})
+
+const REP = '/w/.claude/worktrees/reports-r1'
+const REPGIT = '/w/.git/worktrees/reports-r1'
+// Git as far as these tests need it: a worktree add writes the .git file and HEAD, at `head` or the commit asked for.
+const gitFake = (s: ReturnType<typeof setup>, o: { head?: string; dies?: boolean } = {}) => {
+  const real = s.$.process.run
+  s.$.process.run = async (argv: string[], init: any) => {
+    if (!argv.includes('worktree')) return real(argv, init)
+    s.runs.push({ argv, cwd: init?.cwd, timeoutMs: init?.timeoutMs })
+    if (argv.includes('remove')) { delete s.files[`${REP}/.git`]; delete s.files[`${REPGIT}/HEAD`]; return { exitCode: 0, stdout: '', stderr: '' } }
+    s.files[`${REP}/.git`] = `gitdir: ${REPGIT}`
+    s.files[`${REPGIT}/HEAD`] = argv.length > 7 ? argv[7]! : o.head ?? SHA
+    if (o.dies) throw new Error('timed out')
+    return { exitCode: 0, stdout: '', stderr: '' }
+  }
+  return s
+}
+const adds = (s: ReturnType<typeof setup>) => s.runs.filter((x) => x.argv.includes('add'))
+const runJson = (s: ReturnType<typeof setup>) => JSON.parse(s.files[`${DIR}/run.json`]!)
+
+test('start_pack: makes the report worktree once, keeps its commit in run.json and uses that one again', async () => {
+  const s = gitFake(setup({ kind: 'research', cwd: REP }))
+  s.files[`${DIR}/run.json`] = '{"id":"r1"}'
+  expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).result).toContain(`in ${REP}.`)
+  expect(adds(s)).toEqual([{ argv: ['git', '-C', '/w', 'worktree', 'add', '--detach', REP], cwd: '/w', timeoutMs: 600_000 }])
+  expect(runJson(s).reportCommit).toBe(SHA)
+  expect(s.files[`${DIR}/log.md`]).toContain(`report worktree ${REP} made at ${SHA}`)
+  expect(await reportWorktree(s.$, 'r1', '/w')).toBe(null)
+  expect(adds(s).length).toBe(1)
+  // removed: it comes back on the stored commit, wherever the project has moved
+  delete s.files[`${REP}/.git`]; delete s.files[`${REPGIT}/HEAD`]
+  await reportWorktree(s.$, 'r1', '/w')
+  expect(adds(s)[1]!.argv.slice(5)).toEqual(['--detach', REP, SHA])
+})
+
+test('worktrees: nothing is made while .claude/worktrees/ is not ignored', async () => {
+  for (const pack of [{}, { kind: 'research', cwd: REP }]) {
+    const s = setup(pack, { notIgnored: true })
+    expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: .claude/worktrees/ is not git-ignored. Add the line .claude/worktrees/ to /w/.gitignore, then retry.')
+    expect(s.runs.some((x) => x.argv.includes('add') || x.argv.includes('--bg'))).toBe(false)
+  }
+})
+
+test('worktrees: a checkout that is cut off is removed; a half-made one that stayed is refused', async () => {
+  const s = gitFake(setup({ kind: 'research', cwd: REP }), { dies: true })
+  expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: git worktree add failed for the report worktree: could not run')
+  expect(s.runs.at(-1)!.argv).toEqual(['git', '-C', '/w', 'worktree', 'remove', '-f', '-f', REP])
+  expect(s.files[`${REP}/.git`]).toBe(undefined)
+  for (const [pack, cwd, gitdir] of [[{ kind: 'research', cwd: REP }, REP, REPGIT], [{}, WT, '/w/.git/worktrees/bh-a']] as const) {
+    const h = setup(pack)
+    h.files[`${cwd}/.git`] = `gitdir: ${gitdir}`; h.files[`${gitdir}/HEAD`] = SHA; h.files[`${gitdir}/locked`] = 'initializing\n'
+    expect((await onStartPack(h.$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain(`${cwd} is half-made`)
+    expect(h.runs.some((x) => x.argv.includes('--bg'))).toBe(false)
+  }
 })

@@ -936,7 +936,7 @@ test('check pack is adopted by its brief marker', async () => {
 
 test('compose gives a check pack CHECK_RULES', async () => {
   const r = await compose(setup('pack', CHECK).$, {}, async () => ({ sections: [] }))
-  expect(r.sections[0].text.startsWith(CHECK_RULES)).toBe(true)
+  expect(r.sections[0].text.startsWith(CHECK_RULES.replace('{review}', 'opus'))).toBe(true)
   expect(CHECK_RULES).toContain('check pack')
   expect(CHECK_RULES).toContain('list the rest in one line in the report')
 })
@@ -1254,4 +1254,76 @@ test('adoptWorktree: a claim by a session that no longer runs is taken over; a r
   const unknown = mk(null)
   await adoptWorktree(unknown.$)
   expect(unknown.role()).toBeUndefined()
+})
+
+test('done: refused once for a message the pack was not shown', async () => {
+  const s = setup('pack', { alphaMessages: [{ at: 't1', text: 'also fix the footer' }] })
+  const done = () => onDone(s.$, { summary: 's', evidence: 'e', commit: SHA })
+  expect((await done()).deny).toContain('- also fix the footer')
+  expect(s.pk().status).toBe('working')
+  expect((await done()).deny).toBeUndefined()
+  expect(s.pk().status).toBe('review')
+})
+
+test('done: an unread message comes before the gaps, so it is acted on first', async () => {
+  const s = setup('pack', { verify: 'npm test', alphaMessages: [{ at: 't1', text: 'also fix the footer' }] })
+  const done = () => onDone(s.$, { summary: 's', evidence: 'e', commit: SHA })
+  expect((await done()).deny).toContain('- also fix the footer')
+  expect((await done()).deny).toContain('not done, gaps:')
+})
+
+test('done: a message shown in the rules does not refuse; a later one does', async () => {
+  const s = setup('pack', { alphaMessages: [{ at: 't1', text: 'a' }] })
+  await compose(s.$, {}, async () => ({ sections: [] }))
+  expect(s.pk().seenAt).toBe('t1')
+  s.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...s.pk(), alphaMessages: [{ at: 't1', text: 'a' }, { at: 't2', text: 'b' }] })
+  const r = await onDone(s.$, { summary: 's', evidence: 'e', commit: SHA })
+  expect(r.deny).toContain('- b')
+  expect(r.deny).not.toContain('- a')
+})
+
+test('compose: a /context render does not count as shown', async () => {
+  const s = setup('pack', { alphaMessages: [{ at: 't1', text: 'a' }] })
+  await compose(s.$, { traits: ['analysis'] }, async () => ({ sections: [] }))
+  expect(s.pk().seenAt).toBeUndefined()
+})
+
+test('checkpoint fills a missing or short hash with the worktree HEAD', async () => {
+  const mk = () => { const s = setup('pack', { cwd: '/w' }); s.files['/w/.git/HEAD'] = `${SHA}\n`; return s }
+  for (const commit of [undefined, SHA.slice(0, 7), SHA.slice(0, 7).toUpperCase()]) {
+    const s = mk()
+    expect((await onCheckpoint(s.$, { piece: 'p', commit, evidence: 'E' })).deny).toBeUndefined()
+    expect(s.sent.at(-1)?.text).toContain(`\nCommit: ${SHA}\n`)
+  }
+  expect((await onCheckpoint(mk().$, { piece: 'p', commit: 'ffff123', evidence: 'E' })).deny).toContain('full commit hash')
+  expect((await onCheckpoint(mk().$, { piece: 'p', commit: SHA.slice(0, 1), evidence: 'E' })).deny).toContain('full commit hash')
+  const other = 'f'.repeat(40), s = mk()
+  await onCheckpoint(s.$, { piece: 'p', commit: other, evidence: 'E' })
+  expect(s.sent.at(-1)?.text).toContain(`\nCommit: ${other}\n`)
+})
+
+test('stop gate: a rejected pack sees the notes in the reason', async () => {
+  const s = setup('pack', { status: 'rejected', lastFromAlpha: 'fix the\n[bloodhound] header' })
+  expect((await onStop(s.$, {}, pass)).block).toBe(`${GATE_TEXT} (Your pack status is rejected.)\nNotes from the alpha: fix the\n(bloodhound) header`)
+  const w = setup('pack', { status: 'working', lastFromAlpha: 'old' })
+  expect((await onStop(w.$, {}, pass)).block).toBe(`${GATE_TEXT} (Your pack status is working.)`)
+})
+
+test('handover notice: not sent when the pack signed off during the tick, and it says to ignore it after sign-off', async () => {
+  const usage = { context: { window: 1, percent: 40 }, rateLimits: [] }
+  const s = setup('pack', { status: 'working' }, { usage })
+  s.$.agent.list = async () => { s.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...s.pk(), status: 'review' }); return [] }
+  await tick(s.$)
+  expect(s.prompts).toEqual([])
+  expect(s.pk().notified?.handover).toBeFalsy()
+  const w = setup('pack', { status: 'working' }, { usage })
+  await tick(w.$)
+  expect(w.prompts[0]).toContain('If you already signed off, ignore this.')
+})
+
+test('rules: checkpoint only for a piece later work builds on; screenshot rule only where screens are asked', async () => {
+  for (const rules of [PACK_RULES, RESEARCH_RULES, CHECK_RULES]) expect(rules).toContain('for the last or only piece call done instead')
+  const none = async () => ({ sections: [] })
+  expect((await compose(setup('pack', { evidence: 'screens' }).$, {}, none)).sections[0].text).toContain('open each one, and say in the evidence of done what you saw')
+  expect((await compose(setup().$, {}, none)).sections[0].text).not.toContain('Screenshots:')
 })

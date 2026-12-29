@@ -27,24 +27,24 @@ For `pr <nr>` and `<base>..<head>` the checkout is usually not the reviewed code
 Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. Settle:
 - the scope, as above (state the exact command or file list);
 - the angles: bugs, security, performance, test coverage, dead code. All five by default; one pack per angle;
-- the models: finders and confirmers Opus 5.5 (a finder is a pack, a confirmer is a pup).
+- the models: finders and confirmers the review model (a finder is a pack, a confirmer is a pup).
 
 Name a topic slug (for example `feat-login-2026-11`). Reports go to `docs/audit/<topic>/` in the user's project.
 
 ## Weight and caps
 
-Before starting, say in one line how heavy the hunt is (packs x up to 10 findings, one Opus 5.5 pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
+Before starting, say in one line how heavy the hunt is (packs x up to 10 findings, one review-model pup per finding, roughly how many hours) and where it can stop. Caps: `maxPack` packs at once and `maxPups` pups per pack (see the `Caps:` line of `start_run`), 10 findings per pack, 2 review rounds per pack. If the scope is large, suggest `all` be split by folder and ask first.
 
 ## Start
 
-1. Call `start_run({ goal, mandate, criteria, decisions })`. Criteria: the scope is covered per angle, every finding has a scenario and a confirmation, no finding rests on the finder's word alone. Then make the report worktree as in Report worktree of the alpha skill; `<report worktree>` below is its absolute path.
+1. Call `start_run({ goal, mandate, criteria, decisions, answers })`. Criteria: the scope is covered per angle, every finding has a scenario and a confirmation, no finding rests on the finder's word alone. `<report worktree>` below is the absolute path of the report worktree (see Report worktree in the alpha skill): `add_pack` makes it.
 2. Per angle, register the pack right before you start it (open packs count toward `maxPack`; keep the other angles in your own list): `add_pack({ name: <angle>, kind: 'check', cwd: <report worktree>, report: 'docs/audit/<topic>/<angle>.md', model })`. Names are letters, digits, `_` and `-`. A check pack may only write in its report folder and may not commit. The report must sit in a folder of its own (not the project root, `.git` or `.claude`).
 3. Write the brief per `references/check-brief.md` (`<dir>` = `docs/audit/<topic>`) to a file in the run folder, `briefs/<angle>.md`. Its FIRST line must be exactly `bloodhound pack <angle> run <run-id>`: that line is how the session becomes the registered pack. Never put the brief on the command line as typed text: it contains backticks and `$`.
 4. Start the pack with `start_pack({ pack, brief })` (see the alpha skill): it starts the session in the report worktree, with the marker line first; the brief file you wrote is written again with the same text. A check pack needs a project with git. Only when that fails, from the project root, start the pack in the report worktree by hand (`<cwd>` is `<report worktree>`; stay in the project root, see the alpha skill) with the file's content, at most `maxPack` at once. Bash: `(cd "<cwd>" && claude --bg --name bh-<angle> --model <model> --permission-mode auto "$(cat "<file>")")`. PowerShell: `Push-Location "<cwd>"; try { claude --bg --name bh-<angle> --model <model> --permission-mode auto (Get-Content -Raw "<file>") } finally { Pop-Location }`. The project folder must be trusted; if `claude --bg` says it is not, ask the user to run `claude` there once.
 
 ## How a pack works
 
-The pack reads the scope from one angle and writes two files (plus a handover file at its context limit): `<angle>.md` and `<angle>.findings.json` next to it (scope, and at most 10 items with where, severity, evidence, scenario). For each finding it starts one Opus 5.5 pup that gets only the claim and the scenario, not the finder's reasoning, and records whether it holds. The pack changes no code.
+The pack reads the scope from one angle and writes two files (plus a handover file at its context limit): `<angle>.md` and `<angle>.findings.json` next to it (scope, and at most 10 items with where, severity, evidence, scenario). For each finding it starts one pup on the review model that gets only the claim and the scenario, not the finder's reasoning, and records whether it holds. The pack changes no code.
 
 ## Review
 

@@ -1,13 +1,13 @@
 ---
 name: kennel
-description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | reset], or wants to see or set how many packs and pups bloodhound runs at once, or other bloodhound limits. Starts no hunt."
+description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | models build sonnet | reset], or wants to see or set how many packs and pups bloodhound runs at once, which models it uses, or other bloodhound limits. Starts no hunt."
 ---
 
-# Kennel: the caps for new hunts
+# Kennel: the caps and models for new hunts
 
-Goal: show or change `~/.claude/bloodhound/kennel.json`, the caps every new hunt starts with. The mod reads it once in `start_run`, checks it, and keeps the result in the hunt.
+Goal: show or change `~/.claude/bloodhound/kennel.json`, the caps and models every new hunt starts with. The mod reads it once in `start_run`, checks it, and keeps the result in the hunt.
 
-Shape: `{ "limits": { "maxPack": 6 }, "maxHeavy": 2 }`. Keep keys that are already in the file when you change another.
+Shape: `{ "limits": { "maxPack": 6 }, "maxHeavy": 2, "models": { "review": "opus" } }`. Keep keys that are already in the file when you change another.
 
 | Key | Default | Allowed |
 | --- | --- | --- |
@@ -27,9 +27,13 @@ Shape: `{ "limits": { "maxPack": 6 }, "maxHeavy": 2 }`. Keep keys that are alrea
 
 Counts (`maxPack`, `maxPups`, `maxHeavy`, `maxBlocks`, `maxTotalBlocks`, `maxRejections`, `silentMin`) must be whole numbers. `maxPack`, `maxPups` and `maxHeavy` are the usual ones; the other keys go in `limits`, `maxHeavy` sits next to it.
 
+## Models
+
+`models` sits next to `limits`, not inside it: `build` (default `sonnet`; builds and researches), `review` (default `opus`; reviews, confirms, finds) and `search` (default `haiku`; searches and cleans up). The aliases resolve to the latest version, so they never go stale; an exact id such as `claude-sonnet-5-6` is allowed. A name is 1-60 letters, digits or `. _ : [ ] -`; an invalid one falls back to the default. Set one with the same steps as a cap; to reset only the models, take the key out.
+
 ## No arguments
 
-Read the file (missing is fine) and show a short table: key, default, kennel value, effective value.
+Read the file (missing is fine) and show a short table: key, default, kennel value, effective value (the models too).
 
 ## With arguments or plain words
 
@@ -44,4 +48,4 @@ Ask for confirmation, then delete the file.
 
 ## Always say
 
-"Applies from the next hunt; a running hunt keeps its caps." The effective numbers of a hunt are in the `Caps:` line of `start_run` and `resume_run`.
+"Applies from the next hunt; a running hunt keeps its caps and models." What a hunt uses is in the `Caps:` and `Models:` lines of `start_run` and `resume_run`.

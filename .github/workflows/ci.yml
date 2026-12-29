@@ -16,6 +16,6 @@ jobs:
           node-version: 24
       - run: npm install -g @anthropic-ai/claude-code@2.1.322
       - run: node scripts/leak-check.mjs
-      - run: node --test tests/leak-check.test.mjs tests/user-messages.test.mjs
+      - run: node --test tests/leak-check.test.mjs tests/user-messages.test.mjs tests/report.test.mjs
       - run: claude plugin validate .
       - run: claude plugin test .

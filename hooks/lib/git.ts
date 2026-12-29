@@ -32,6 +32,12 @@ export async function worktreeBranch($: Dollar, cwd: string): Promise<string | n
   return /^ref:\s*refs\/heads\/(\S+)$/.exec(head ?? '')?.[1] ?? null
 }
 
+// `git worktree add` keeps this lock until the checkout is done: still there, the worktree is not usable.
+export async function halfMade($: Dollar, cwd: string): Promise<boolean> {
+  const gitdir = await gitDir($, fwd(cwd).replace(/\/+$/, ''))
+  return !!gitdir && (await readTrim($, `${gitdir}/locked`)) === 'initializing'
+}
+
 // null when it cannot be told: the caller must treat that as "no".
 export async function worktreeHead($: Dollar, cwd: string): Promise<string | null> {
   const read = (p: string) => readTrim($, p)
