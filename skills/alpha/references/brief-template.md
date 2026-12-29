@@ -14,6 +14,9 @@ Split the work into pieces of at most a few hours each, in order. After a piece 
 ## Acceptance criteria
 A checklist the alpha will tick off one by one. Include a quality bar: what to look at, how good is good enough. For UI: which screens, at which widths, and "would a good designer ship this". Name how each criterion is verified (command, screenshot path). Always one for docs: those this change makes untrue are listed and updated, or "none, searched for ...".
 
+## Size of the change
+Copy this into every build brief: build the smallest change that meets all criteria. Use what the project already has before you add something new. Before you change a shared function, search every caller; fix a fault at its source, not in one caller. Add nothing that was not asked for, and name in `done` what you left out on purpose. Never cut input checks, error handling that prevents data loss, security, accessibility or the tests of new logic.
+
 ## Verify in
 Where the result is checked: browser, device, real data, widths. How the screens are made (e.g. Playwright via `npx`).
 

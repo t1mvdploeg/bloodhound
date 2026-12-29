@@ -934,7 +934,7 @@ test('verdict: an approval stops the pack session; a failed stop is left to the 
     Object.assign(s.$, { process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode, stdout: '', stderr: '' } } } })
     const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good', commit: SHA })
     expect(runs[0]).toEqual(['claude', 'stop', 'abcdef12'])
-    expect(r.result).toContain(exitCode === 0 ? 'Its session abcdef12 is stopped' : 'run claude stop abcdef12 yourself')
+    expect(r.result).toContain(exitCode === 0 ? 'Its session abcdef12 is stopped' : 'else run claude stop abcdef12')
   }
   // a rejection keeps the session: the pack still has work to do
   const k = setup({ packs: { a: { sessionId: ID, status: 'review', cwd: '/w/a' } } })
@@ -1170,4 +1170,66 @@ test('resume_run: a hunt from before 0.13 is told to read the whole log', async 
   const resume = async (run: object) => (await onResume(setup({ role: false, files: { [`${DIR}/run.json`]: JSON.stringify({ id: 'r1', ...run }) } }).$, { id: 'r1' })).result
   expect(await resume({})).toContain(`read all of ${DIR}/log.md`)
   expect(await resume({ answers: ANSWERS })).not.toContain('read all of')
+})
+
+test('tick: no five-hour figure for 10 min while a pack works is told once, and again when it is back', async () => {
+  const none = { rateLimits: [{ kind: 'seven_day', percentUsed: 26, resetsAt: 'W' }], context: { window: 1 } }
+  const min = (m: number) => new Date(NOW - m * 60_000).toISOString()
+  const packs = { a: { status: 'working', sessionId: 'sa', lastProgressAt: min(0), updatedAt: min(0) } }
+  const first = setup({ usage: none, packs })
+  await tick(first.$)
+  expect(first.submits).toEqual([])
+  expect(first.alpha().notified.noUsage).toEqual({ since: min(0), told: false })
+  const s = setup({ usage: none, packs, alpha: { notified: { noUsage: { since: min(10) } } } })
+  await tick(s.$)
+  await tick(s.$)
+  expect(s.submits).toEqual(['[bloodhound] no five-hour usage figure for 10 min: the hunt cannot pause at the limit. Ping the user once.'])
+  s.$.session.usage = async () => rate(12)
+  await tick(s.$)
+  expect(s.submits[1]).toBe('[bloodhound] the five-hour usage figure is back: the limits are watched again.')
+  expect(s.alpha().notified.noUsage).toBe(null)
+  // a pack that has a figure, however long unchanged; a pack without a step since the figure went (one long build)
+  const since = { notified: { noUsage: { since: min(30) } } }
+  const steady = setup({ usage: none, alpha: since, packs: { a: { ...packs.a, usage: { fiveHour: 2, week: 1, at: min(25) } } } })
+  await tick(steady.$)
+  expect(steady.submits).toEqual([])
+  const build = setup({ usage: none, alpha: { notified: { noUsage: { since: min(10) }, } }, packs: { a: { ...packs.a, lastProgressAt: min(11) } } })
+  await tick(build.$)
+  expect(build.submits).toEqual([])
+  // nobody works: no figure is no news
+  const idle = setup({ usage: none, packs: { a: { status: 'review', sessionId: 'sa' } }, alpha: { notified: { noUsage: { since: min(60) } } } })
+  await tick(idle.$)
+  expect(idle.submits).toEqual([])
+})
+
+test('tick: a quiet pack at a permission prompt is told once per silence; an idle or busy session is not', async () => {
+  const id = '69deb824-2dc4-426e-9202-65451dd16cb0'
+  const run = async (row: any, min = 3, notified = {}) => {
+    const s = setup({ usage: rate(10), packs: { a: { status: 'working', sessionId: id, lastProgressAt: new Date(NOW - min * 60_000).toISOString(), notified } } })
+    let calls = 0
+    Object.assign(s.$, { process: { run: async () => { calls++; return { exitCode: 0, stdout: JSON.stringify([{ sessionId: id, ...row }]), stderr: '' } } } })
+    await tick(s.$)
+    await tick(s.$)
+    return { submits: s.submits, calls, log: s.files[`${DIR}/log.md`] ?? '' }
+  }
+  const ask = { status: 'waiting', waitingFor: 'permission prompt', state: 'blocked' }
+  const r = await run(ask)
+  expect(r.submits).toEqual(['[bloodhound] a stands still at a dialog (permission prompt): only the user can answer it (claude attach 69deb824). Ping the user once.'])
+  expect(r.calls).toBe(1)
+  expect(r.log).toContain('a stands still at a dialog (permission prompt)')
+  expect((await run({ status: 'idle', state: 'blocked' })).submits).toEqual([])
+  expect((await run({ status: 'busy', state: 'working' })).submits).toEqual([])
+  expect((await run(ask, 1)).calls).toBe(0) // still moving: no lookup
+  // progress after an earlier notice: a new silence, a new notice
+  expect((await run(ask, 3, { blockedAt: new Date(NOW - 9 * 60_000).toISOString() })).submits.length).toBe(1)
+})
+
+test('onVerdict: the notes of every rejection survive the approval', async () => {
+  const s = setup({ packs: { a: { kind: 'research', status: 'review' } } })
+  await onVerdict(s.$, { pack: 'a', approved: false, notes: 'first' })
+  s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...JSON.parse(s.files[`${DIR}/pack/a.json`]!), status: 'review' })
+  await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good' })
+  const v = JSON.parse(s.files[`${DIR}/verdicts/a.json`]!)
+  expect(v.notes).toBe('good')
+  expect(v.rejected).toEqual([{ round: 1, commit: null, piece: null, notes: 'first' }])
 })

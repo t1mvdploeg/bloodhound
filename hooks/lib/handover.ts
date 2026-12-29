@@ -14,7 +14,7 @@ const opened = new Map<string, { at: number; name: string; paste: string; told?:
 export function takeoverNotice(run: string): string | null {
   const o = opened.get(run)
   opened.delete(run)
-  return o ? `[bloodhound] the new alpha took over. Tell the user in one line that the hunt goes on in ${o.name}, then do nothing more.` : null
+  return o ? `[bloodhound] the new alpha took over. Tell the user in one line that the hunt goes on in ${o.name} and that this window can be closed, then do nothing more.` : null
 }
 // For tick, while this session is still the alpha: once per opened terminal. `wt` exits 0 even when claude never starts.
 export function lateNotice(run: string, now: number): string | null {
@@ -50,10 +50,12 @@ async function openTerminal($: Dollar, root: string, name: string, run: string):
   // A new tab inherits these and then has no colours and no transcript; `env` of process.run can only add.
   const command = `Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item; ${claude}`
   const shell = (await ran($, ['pwsh', '-NoProfile', '-Command', 'exit 0'])) ? 'pwsh' : 'powershell'
+  // The window closes with the session, but stays when claude could not start or stopped with an error.
+  const shown = `${command}; if (-not $?) { Read-Host 'claude stopped with an error, press Enter' }`
   const wt = (s: string) => s.split(';').join('\\;') // wt splits its command line on `;`
-  const ok = (await ran($, ['wt', 'new-tab', '-d', wt(root), shell, '-NoExit', '-Command', wt(command)]))
+  const ok = (await ran($, ['wt', 'new-tab', '-d', wt(root), shell, '-Command', wt(shown)]))
     // process.run gives no window of its own, so Start-Process opens one.
-    || (await ran($, [shell, '-NoProfile', '-Command', `Start-Process ${shell} -WorkingDirectory ${psq(root)} -ArgumentList ${psq(`-NoExit -Command "${command}"`)}`]))
+    || (await ran($, [shell, '-NoProfile', '-Command', `Start-Process ${shell} -WorkingDirectory ${psq(root)} -ArgumentList ${psq(`-Command "${shown}"`)}`]))
   return { ok, paste: `Set-Location -LiteralPath ${psq(root)}; ${command}` }
 }
 

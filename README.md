@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.13.1-FA5252" alt="version 0.13.1">
+  <img src="https://img.shields.io/badge/version-0.14.0-FA5252" alt="version 0.14.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -59,7 +59,7 @@ A prompt that says "check your work" is a request. These are code: they run in t
 - **Approval pins a commit.** A typed "approved" changes nothing, and a later commit needs a new sign-off.
 - **Tests are rerun.** A pack with a test command signs off with its result; the alpha reruns it on the pinned commit before approving.
 - **Screens are required** when a pack must show its work: no screenshots, no sign-off.
-- **Silence is noticed.** A timer, not a model, flags a pack that has been quiet for 30 minutes. A pack that waits more than 15 minutes for the alpha is reported to you.
+- **Silence is noticed.** A timer, not a model, flags a pack that has been quiet for 30 minutes. One stuck at a permission prompt is flagged after about 2 minutes. A pack that waits more than 15 minutes for the alpha is reported to you.
 - **Limits are watched.** At 40% context a pack or the alpha hands over to a fresh session. From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
 - **Stop from the desk.** [Bloodhound Desk](https://github.com/t1mvdploeg/bloodhound-desk), a separate desktop app, shows your hunts and can stop one.
 - **Cost includes the alpha.** The hunt cost is the packs plus the alpha, and it survives a handover.

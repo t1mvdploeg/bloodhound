@@ -20,6 +20,7 @@ const setup = (o: { win?: boolean; cwd?: string; has?: string[] } = {}) => {
   return { $, files, calls, later: (ms: number) => { now += ms } }
 }
 const REMOVE = 'Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item'
+const HOLD = `if (-not $?) { Read-Host 'claude stopped with an error, press Enter' }`
 const claude = (run: string) => `claude --remote-control bh-alpha-${run} -n bh-alpha-${run} '/bloodhound:alpha resume ${run}'`
 const ROOT = "C:/w/O'Neil/my work"
 const STUCK = "C:\\w\\O'Neil\\my work\\.claude\\worktrees\\reports-x\\docs"
@@ -37,7 +38,7 @@ test('handover_alpha: Windows Terminal with pwsh, from inside a worktree', async
   expect(s.files[`${DIR}/r1/handover.md`]).toBe('state: two packs open\n')
   expect(s.calls).toEqual([
     ['pwsh', '-NoProfile', '-Command', 'exit 0'],
-    ['wt', 'new-tab', '-d', ROOT, 'pwsh', '-NoExit', '-Command', `${REMOVE}\\; ${claude('r1')}`],
+    ['wt', 'new-tab', '-d', ROOT, 'pwsh', '-Command', `${REMOVE}\\; ${claude('r1')}\\; ${HOLD}`],
   ])
   expect(r.result).toContain('End your turn now')
   expect(s.files[`${DIR}/r1/log.md`]).toContain('alpha handover')
@@ -48,7 +49,7 @@ test('handover_alpha: without Windows Terminal a pwsh window, without pwsh power
     const s = setup({ win: true, cwd: ROOT, has: [...has] })
     expect((await onHandoverAlpha(s.$, run, { text: 'x' })).result).toBeTruthy()
     expect(s.calls.at(-1)).toEqual([shell, '-NoProfile', '-Command',
-      `Start-Process ${shell} -WorkingDirectory 'C:/w/O''Neil/my work' -ArgumentList '-NoExit -Command "${REMOVE}; ${claude(run).split("'").join("''")}"'`])
+      `Start-Process ${shell} -WorkingDirectory 'C:/w/O''Neil/my work' -ArgumentList '-Command "${REMOVE}; ${`${claude(run)}; ${HOLD}`.split("'").join("''")}"'`])
     expect(s.calls.some((c) => c[0] === 'cmd' || c[0] === 'bash')).toBe(false)
   }
 })
@@ -106,13 +107,29 @@ const ticking = (run: string) => {
   return { ...s, $, submits, owner }
 }
 
-test('tick: the old alpha is told once that the new one took over', async () => {
+test('tick: the old alpha closes itself once when the new one took over', async () => {
+  const s = ticking('t0')
+  const commands: string[] = []
+  s.$.command = { run: async (c: any) => { commands.push(c.command); return {} } }
+  await onHandoverAlpha(s.$, 't0', { text: 'x' })
+  await tick(s.$)
+  expect(commands).toEqual([])
+  s.owner('alpha-2')
+  await tick(s.$)
+  await tick(s.$)
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  expect(commands).toEqual(['exit'])
+  expect(s.submits).toEqual([])
+})
+
+test('tick: an old alpha that cannot close itself says once that the new one took over', async () => {
   const s = ticking('t1')
   await onHandoverAlpha(s.$, 't1', { text: 'x' })
   s.owner('alpha-2')
   await tick(s.$)
   await tick(s.$)
-  expect(s.submits).toEqual(['[bloodhound] the new alpha took over. Tell the user in one line that the hunt goes on in bh-alpha-t1, then do nothing more.'])
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  expect(s.submits).toEqual(['[bloodhound] the new alpha took over. Tell the user in one line that the hunt goes on in bh-alpha-t1 and that this window can be closed, then do nothing more.'])
 })
 
 test('tick: no takeover within 3 minutes gives one notice per opened terminal, with the command', async () => {

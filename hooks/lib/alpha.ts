@@ -3,7 +3,7 @@ import { goodSegment } from './check'
 import { LIMITS } from './types'
 import type { AlphaFile, Limits, PackFile, RunFile } from './types'
 import { alphaAlive, needsHandover, rollCost, summaryLine, usageAction } from './rules'
-import { howls, startable } from './heartbeat'
+import { howls, silent, startable } from './heartbeat'
 import { intake, QUESTIONS } from './intake'
 import { appendLog, root, capsLine, cleanLimits, currentRun, readKennel, slug, safeId, SAFE_CWD, limitsFor, modelsFor, listPacks, newPack, readAlpha, readPack, readRun, modifyPack, readVerdict, runDir, setCurrentRun, writeAlpha, writeJson, writePack, writeVerdict } from './runs'
 import { getRole, setRole } from './role'
@@ -11,7 +11,7 @@ import { openPanes } from './panes'
 import { stop } from './commands'
 import { BAD_COMMIT, esc, isFullHash } from './pack'
 import { worktreeHead } from './git'
-import { stopPorts, stopSession } from './sessions'
+import { dialogs, leave, stopPorts, stopSession } from './sessions'
 import { onStartPack, reportCwdProject, reportWorktree } from './start'
 import { onGuard } from './guard'
 import { lateNotice, onHandoverAlpha, takeoverNotice } from './handover'
@@ -29,6 +29,10 @@ export const TELL = 'mcp__bloodhound__tell_pack'
 const RESUME_GRACE_MS = 120_000
 // A pack that waits this long for the alpha is told to the user: the alpha itself may be what hangs.
 const WAIT_MS = 15 * 60_000
+// No five-hour figure for this long while a pack works: the pause at the limit cannot fire, and the user should know.
+const NO_USAGE_MS = 10 * 60_000
+// A pack quiet for this many minutes is looked up in `claude agents` (a process start of about 1 s, so not for a pack that moves).
+const DIALOG_MIN = 2
 const EMPTY = { contextPct: null, usage: { fiveHour: null, week: null, resetsAt: null }, paused: null }
 
 // null unless this session is the alpha of a run.
@@ -104,7 +108,8 @@ export async function tick($: Dollar): Promise<void> {
     await setRole($, { role: 'none', run: null, name: null })
     stopTimer()
     const took = takeoverNotice(run)
-    if (took) wake($, [took])
+    // The hunt goes on in the new terminal: this one closes itself, and only says so when it cannot.
+    if (took) void leave($).then((ok) => { if (!ok) wake($, [took]) })
     return
   }
   const now = await $.clock.now()
@@ -182,6 +187,23 @@ export async function tick($: Dollar): Promise<void> {
     n.noNew = false
   }
 
+  // Without a figure usageAction says ok. Only a notice, no stop: an API key never has one, and right after a reset it is gone until the next request.
+  // Fresh or not: a pack whose figure stays the same for minutes still has one.
+  const busy = packs.filter((p) => p.sessionId && ['working', 'rejected', 'pups'].includes(p.status) && now - Date.parse(p.updatedAt) <= l.aliveMs)
+  if (five !== null || ownFive !== null || busy.some((p) => p.usage && p.usage.fiveHour !== null)) {
+    if (n.noUsage?.told) notices.push('[bloodhound] the five-hour usage figure is back: the limits are watched again.')
+    n.noUsage = null
+  } else if (!a.paused && busy.length) {
+    const since = n.noUsage?.since ?? new Date(now).toISOString()
+    // No step since the figure went: no request either (a long build), so a missing figure says nothing yet.
+    const told = !!n.noUsage?.told || (now - Date.parse(since) >= NO_USAGE_MS && busy.some((p) => Date.parse(p.lastProgressAt) > Date.parse(since)))
+    if (told && !n.noUsage?.told) {
+      notices.push('[bloodhound] no five-hour usage figure for 10 min: the hunt cannot pause at the limit. Ping the user once.')
+      await appendLog($, run, `${new Date(now).toISOString()} no five-hour usage figure for 10 min`).catch(() => {})
+    }
+    n.noUsage = { since, told }
+  } else if (!n.noUsage?.told) n.noUsage = null
+
   if (needsHandover(ctx, l)) {
     if (!n.handover) { n.handover = true; notices.push(`[bloodhound] your context is at ${ctx}%. Call handover_alpha with the handover text (see the alpha skill).`) }
   } else n.handover = false
@@ -211,6 +233,8 @@ export async function tick($: Dollar): Promise<void> {
   for (const name of waited) {
     const text = `${name} has waited 15 min for the alpha`
     void Promise.resolve().then(() => $.ui.notify(`bloodhound: ${text}`)).catch(() => {})
+    // An open question with no answer: the alpha may be waiting for a user who left, and nothing else wakes it.
+    if (packs.find((p) => p.name === name)?.status === 'waiting') notices.push(`[bloodhound] ${name} has waited 15 min for an answer. With the user? Park the question (references/user-away.md).`)
     await appendLog($, run, `${new Date(now).toISOString()} ${text}`).catch(() => {})
   }
   for (const [name, flag] of marks) {
@@ -218,6 +242,23 @@ export async function tick($: Dollar): Promise<void> {
     await modifyPack($, run, name, (p) => ({ ...p, notified: { ...p.notified, ...flag } }))
   }
   wake($, notices)
+  if (!a.paused && !next.paused) await tellDialogs($, run, packs, now, l)
+}
+
+// After the saves: `claude agents` may take seconds. One notice per silence, like the howl, but long before it.
+async function tellDialogs($: Dollar, run: string, packs: PackFile[], now: number, l: Limits): Promise<void> {
+  const quiet = packs.filter((p) => p.sessionId && silent(p, now, { ...l, silentMin: DIALOG_MIN })
+    && !(p.notified?.blockedAt && Date.parse(p.notified.blockedAt) >= Date.parse(p.lastProgressAt)))
+  if (!quiet.length) return
+  const open = await dialogs($)
+  for (const p of quiet) {
+    const what = open.get(p.sessionId!)
+    if (!what) continue
+    const at = new Date(now).toISOString()
+    await modifyPack($, run, p.name, (x) => ({ ...x, notified: { ...x.notified, blockedAt: at } }))
+    await appendLog($, run, `${at} ${p.name} stands still at a dialog (${what})`).catch(() => {})
+    wake($, [`[bloodhound] ${p.name} stands still at a dialog (${what}): only the user can answer it (claude attach ${p.sessionId!.slice(0, 8)}). Ping the user once.`])
+  }
 }
 
 let timer: { cancel: () => void } | null = null
@@ -417,7 +458,9 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   // The verdict file keeps the count too: a stale pack write may have lost it.
   const rejections = Math.max(p.rejections, prev?.rejections ?? 0) + (whole && !e.approved ? 1 : 0)
   // round and rejections are in the file so they can be restored from it.
-  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round: (prev?.round ?? 0) + 1, rejections, ...(tests ? { tests } : {}) }
+  const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round: (prev?.round ?? 0) + 1, rejections,
+    // Every rejection stays readable after the approval overwrites the notes: the lessons at the end of a hunt come from it.
+    rejected: [...(prev?.rejected ?? []), ...(e.approved ? [] : [{ round: (prev?.round ?? 0) + 1, commit, piece, notes: String(e.notes ?? '') }])], ...(tests ? { tests } : {}) }
   // shortcut: a re-read just before writing narrows, not closes, the race with a new sign-off; the fs API has no lock.
   const now = whole ? await readPack($, run, p.name) : p
   if (whole && (now?.status !== 'review' || now?.signedCommit !== p.signedCommit)) return { deny: `bloodhound: ${p.name} changed during your review (new commit or sign-off). Review it again.` }
@@ -441,7 +484,7 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
     const ok = await stopSession($, p.sessionId).catch(() => false)
     await appendLog($, run, `${v.at} ${p.name} session ${ok ? 'stopped' : 'not stopped'}`).catch(() => {})
     stopped = ok ? ` Its session ${p.sessionId.slice(0, 8)} is stopped (claude attach ${p.sessionId.slice(0, 8)} opens it again).`
-      : ` Its session could not be stopped: run claude stop ${p.sessionId.slice(0, 8)} yourself.`
+      : ` Its session is not a background one or did not stop: in a terminal it closes itself within a minute, else run claude stop ${p.sessionId.slice(0, 8)}.`
   }
   if (whole && v.approved && p.ports?.length) {
     // The later of the pack's registration and the run's start: a pack file with an old time cannot widen the window.

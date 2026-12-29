@@ -1327,3 +1327,18 @@ test('rules: checkpoint only for a piece later work builds on; screenshot rule o
   expect((await compose(setup('pack', { evidence: 'screens' }).$, {}, none)).sections[0].text).toContain('open each one, and say in the evidence of done what you saw')
   expect((await compose(setup().$, {}, none)).sections[0].text).not.toContain('Screenshots:')
 })
+
+test('tick: a pack session closes itself after its approval or handover, not one opened again later', async () => {
+  const closing = async (s: any) => { const c: string[] = []; s.$.command = { run: async (x: any) => { c.push(x.command); return {} } }; await tick(s.$); return c }
+  const a = setup('pack', { status: 'review', sessionId: 'sid-p1' })
+  expect(await closing(a)).toEqual([])
+  a.files[`${DIR}/pack/p1.json`] = JSON.stringify({ ...a.pk(), status: 'approved' })
+  expect(await closing(a)).toEqual(['exit'])
+  expect(await closing(a)).toEqual([]) // once; and a session opened again on an approved pack stays
+  const h = setup('pack', { status: 'working', sessionId: 'sid-p1' })
+  let role: any = { role: 'pack', run: 'r1', name: 'p1' }
+  ;(h.$ as any).state = { get: async () => ({ value: role }), set: async (_: any, v: any) => { role = v } }
+  await onHandover(h.$, { path: 'x.md' })
+  expect(await closing(h)).toEqual(['exit'])
+  expect(await closing(h)).toEqual([])
+})

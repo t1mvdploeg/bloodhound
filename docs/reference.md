@@ -87,6 +87,8 @@ Review pups run only if you agreed at intake. The advice is one final review of 
 | `[bloodhound] <name> joined from <folder>. Send it a brief.` | A session joined the hunt with `/bloodhound-join`; start it with a brief |
 | `[bloodhound] the alpha left you a message (<time>): read alphaMessages in <run folder>/pack/<name>.json (also in your rules from your next turn).` | To a pack: the wake-up for a `tell_pack` message |
 | `[bloodhound] <name> is still waiting for your review (commit <hash or none>).` | The pack called `done` again while in review: a fixed reminder, never new claims |
+| `[bloodhound] <name> stands still at a dialog (permission prompt): only the user can answer it (claude attach <id>). …` | To the alpha: a pack's session waits at a dialog |
+| `[bloodhound] no five-hour usage figure for 10 min: …` / `… figure is back: …` | To the alpha: the usage limit is not watched, or is again |
 | `[bloodhound] verdict: approved\|rejected` | To a pack: your verdict, the alpha's notes follow on the next lines |
 | `[bloodhound] checkpoint verdict: approved\|rejected (<piece>)` | To a pack: the interim verdict for a piece, notes follow |
 
@@ -94,19 +96,19 @@ Review pups run only if you agreed at intake. The advice is one final review of 
 
 ### Silent or waiting
 
-A timer in the mod, not a model, watches every pack. A pack silent for 30 minutes triggers one `howl` to the alpha; any progress restarts the count. A pack that waits more than 15 minutes in review or for an answer (a usage pause does not count) gets you one notification and a line in `log.md`: the alpha itself may hang. The alpha is never woken on a schedule.
+A timer in the mod, not a model, watches every pack. A pack silent for 30 minutes triggers one `howl` to the alpha; any progress restarts the count. A pack that waits more than 15 minutes in review or for an answer (a usage pause does not count) gets you one notification and a line in `log.md`: the alpha itself may hang. When it waits for an answer, the alpha is woken too, to park the question. A pack quiet for 2 minutes is looked up in `claude agents --json`; when its session has `status: waiting` (a permission prompt or another question on its screen), the alpha hears it at once, with the `claude attach` line, instead of after 30 minutes. The alpha is never woken on a schedule.
 
 ### Handover
 
 At 40% context a pack writes a handover note and the alpha starts a fresh pack from it. The notice reaches the pack at its next turn and is not sent after sign-off.
 
-The alpha calls `handover_alpha`. It writes `handover.md` and opens a new terminal in the project root (a pack or report worktree is stripped from the path, a worktree of your own stays) that resumes the hunt: Windows Terminal or a PowerShell window on Windows, Terminal on macOS. If that fails, the answer holds the command to paste. The old alpha is told when the new one took over, or after 3 minutes that it did not; a second call within 2 minutes is refused unless `force` is true.
+The alpha calls `handover_alpha`. It writes `handover.md` and opens a new terminal in the project root (a pack or report worktree is stripped from the path, a worktree of your own stays) that resumes the hunt: Windows Terminal or a PowerShell window on Windows, Terminal on macOS. If that fails, the answer holds the command to paste. When the new one took over, the old alpha closes its own session and the window with it (`/exit`; the conversation stays under `claude --resume`). After 3 minutes without a takeover it is told so; a second call within 2 minutes is refused unless `force` is true.
 
-From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset.
+From 85% of the five-hour usage window no new packs start; at 95% the hunt pauses until the reset. Without a five-hour figure neither can work: after 10 minutes without one while a pack works, the alpha is told once, and again when the figure is back. The hunt goes on, because with an API key there never is a figure.
 
 ### Finish
 
-When every pack is approved you get one summary. Merging waits for your yes; bloodhound never pushes. An approved pack's background session is stopped at once (`claude stop`), and so is a dev server on its `ports` that started after the pack was registered. `stop_run` stops the rest and lists what to clean up (worktrees, the real branch names, sessions that would not stop). If you are away the alpha keeps `report.md` (decisions made without you, open questions).
+When every pack is approved you get one summary. Merging waits for your yes; bloodhound never pushes. A pack that works in a terminal closes itself after its approval or handover, and a pack that handed over in the background stops itself. The last alpha stays open, because your summary is in it. An approved pack's background session is stopped at once (`claude stop`), and so is a dev server on its `ports` that started after the pack was registered. `stop_run` stops the rest and lists what to clean up (worktrees, the real branch names, sessions that would not stop). If you are away the alpha keeps `report.md` (decisions made without you, open questions). A question only you can answer is parked there and the pack goes on with the rest. Rejection points that came back in several packs go to `~/.claude/bloodhound/lessons.md`, per project, and into the briefs of the next hunt.
 
 ## Run folder and limits
 
@@ -192,5 +194,6 @@ Findings file (at most 10 items):
 - `alpha.json` `cost`: `{ usd, before, session }`. `usd` is the running total of the session named by `session`. After a handover the first tick of the new session (or its stop, if that comes first) adds the old `usd` to `before`; the cost of an alpha is `before + usd`. A stop by the alpha saves its latest reading; without a reading, or when another session stops the hunt, the last known cost stays. A cost without `session` (a 0.6.0 file) is taken over as it is, without adding.
 - The totals are not exact: cost after the old session's last tick (and its final turn) is not counted at a handover, an alpha's turns after the stop (the cleanup) are not counted, and a pack still running 0.6.0 that hands over to a 0.7.0 session loses the 0.6.0 session's last `usd`.
 - `pack/<name>.json` `cost` has the same `before` and `session` next to `usd`, `pups`, `running` and `models`. The cost of a pack is `before + usd`; the pane shows that figure per pack and in `spent`.
+- `verdicts/<name>.json` keeps every rejection in `rejected` (`{ round, commit, piece, notes }`); `notes` is the latest verdict only.
 - `alpha.json` `usage` also has `at` (moves only when the numbers change), `fiveResetsAt` and `weekResetsAt`.
 - The cost of a hunt is the packs plus the alpha. The pane shows `cost  $X total (alpha $Y)` under `HUNT`, or `$X total` while the alpha's cost is unknown, shortened with `…` in a narrow pane.

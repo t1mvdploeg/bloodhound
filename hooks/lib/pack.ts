@@ -7,7 +7,7 @@ import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES, SCREEN_RULE } from
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
-import { liveSessions } from './sessions'
+import { leave, liveSessions } from './sessions'
 import { findingGaps, findingsPath, goodBelow, IMAGE, insideDir } from './check'
 
 type On = Parameters<Register>[0]
@@ -325,6 +325,7 @@ export async function onHandover($: Dollar, e: any): Res {
   // The old session lets go at once: no pack tools, no verdicts to it, and the fresh session can claim the pack.
   await update($, m, (x) => ({ status: 'handover', sessionId: null, oldSessions: [...(x.oldSessions ?? []), ...(x.sessionId ? [x.sessionId] : [])] }))
   await setRole($, { role: 'retired', run: null, name: null })
+  finished = true
   await logEvent($, m, 'handed over')
   await tell($, m, `[bloodhound] ${m.name} handed over: start a fresh pack in ${esc(p?.cwd ?? '-')} with ${esc(e.path)}`)
   return { result: 'Handed over. Stop here; a fresh session continues from your handover file.' }
@@ -437,10 +438,17 @@ export async function onSubmit($: Dollar, e: any, next: any) {
   return next(e)
 }
 
+// Finished: handed over, or approved while this session looked on. A reopened approved pack (`claude attach`) starts with
+// `open` false and stays.
+let finished = false
+let open = false
 export async function tick($: Dollar): Promise<void> {
   const m = await me($)
-  if (!m) return
+  if (!m) return finished ? void (await close($)) : undefined
+  finished = false // a pack again
   const p0 = await readPack($, m.run, m.name)
+  if (p0?.status === 'approved' && open) return void (await close($))
+  open = !!p0 && p0.status !== 'approved'
   const l = limitsFor(await readRun($, m.run))
   const u = await $.session.usage()
   const rate = (k: string) => (u.rateLimits as any[]).find((r) => r.kind === k)?.percentUsed ?? null
@@ -522,6 +530,12 @@ async function adoptBrief($: Dollar, text: string): Promise<Me | null> {
 }
 
 let packTimer: { cancel: () => void } | null = null
+async function close($: Dollar): Promise<void> {
+  finished = open = false
+  packTimer?.cancel()
+  packTimer = null
+  await leave($)
+}
 // A tick that takes longer than 30 s (a slow machine) is not started twice.
 let ticking = false
 function guardedTick($: Dollar): void {

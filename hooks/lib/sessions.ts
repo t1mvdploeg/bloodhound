@@ -17,12 +17,32 @@ export async function liveSessions($: Dollar): Promise<Set<string> | null> {
   } catch { return null }
 }
 
+// The sessions that stand still at a dialog only the user can answer, with what it is (`permission prompt`). The row's
+// `state: blocked` is no use here: an idle session that waits for a message has it too.
+export async function dialogs($: Dollar): Promise<Map<string, string>> {
+  const r = await claude($, ['agents', '--json'])
+  try {
+    const list = JSON.parse(r?.exitCode === 0 ? r.stdout : '[]')
+    return new Map((Array.isArray(list) ? list : []).filter((a: any) => a?.status === 'waiting' && a.sessionId)
+      .map((a: any) => [String(a.sessionId), String(a.waitingFor ?? 'question').replace(/[^A-Za-z ]/g, '').slice(0, 40)]))
+  } catch { return new Map() }
+}
+
 // `claude stop` takes the short id (the first 8 characters of the session id). It also ends the session's own
 // background commands, such as a dev server; the conversation stays (`claude attach <id>`).
 export async function stopSession($: Dollar, sessionId: string): Promise<boolean> {
   const short = /^[0-9a-f]{8}/i.exec(sessionId)?.[0]
   if (!short) return false
   return (await claude($, ['stop', short]))?.exitCode === 0
+}
+
+// This session is finished and signed off: close it, or every hunt leaves its terminals open. `claude stop` ends a
+// background session (/exit does nothing there); one in a terminal is still here after it and gets /exit, which waits
+// until the session is idle. The conversation stays (`claude --resume`). False when neither worked.
+// Only from a timer: a command run from a hook the turn waits on is refused.
+export async function leave($: Dollar): Promise<boolean> {
+  await stopSession($, String(await $.session.id())).catch(() => false)
+  return Promise.resolve().then(() => $.command.run({ command: 'exit' })).then(() => true, () => false)
 }
 
 // A dev server a pack started outlives `claude stop`: its shell is orphaned (live test 20261218-2202).
