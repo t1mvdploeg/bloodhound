@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.13.0-FA5252" alt="version 0.13.0">
+  <img src="https://img.shields.io/badge/version-0.13.1-FA5252" alt="version 0.13.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -66,7 +66,7 @@ A prompt that says "check your work" is a request. These are code: they run in t
 
 ## A report to send on
 
-`/bloodhound:report` turns the results of a hunt, or a folder with results, into an A4 PDF for people who were not there. An advice report has a cover, contents, a one-page summary, chapters, charts and sources (numbered or APA 7). A release check is short and says what holds the release and what was not checked. `/bloodhound:sniff` makes it by itself and `/bloodhound:fetch` offers it.
+`/bloodhound:report` turns the results of a hunt, or a folder with results, into an A4 PDF for people who were not there. An advice report has a cover, contents, a one-page summary, chapters, charts and sources (numbered or APA 7). A release check is short and says what holds the release and what was not checked. `/bloodhound:fetch` offers it; after any other hunt you ask for it.
 
 <p align="center">
   <img src="assets/report.png" alt="Three pages of an invented example report about replacing a library boiler: the cover, the one-page summary and a page with a cost table and a chart" width="100%">
@@ -85,7 +85,7 @@ It needs Node, and Edge, Chrome or Chromium (set `BLOODHOUND_BROWSER` to use ano
 | `/bloodhound:nose [all \| pr <nr> \| <base>..<head>] [fix]` | Code review by read-only packs, one angle each; every finding gets a second look |
 | `/bloodhound:trail <url \| path> [flows] [fix]` | Test a site or app as a user in Claude in Chrome, one flow per pack, with screenshots |
 | `/bloodhound:dig <target> [auto]` | Reverse engineer an app or binary with REA: a sourced report per part, then a rebuild from that report on your yes |
-| `/bloodhound:sniff [all] [fix]` | Release check in one hunt: code review, a user test of the site, and your tests and leak check; one overview that says ready or not ready |
+| `/bloodhound:sniff [all] [fix]` | Release check in one hunt: code review, a user test of the site, and your tests and leak check; one Markdown list of the bugs to fix, headed ready or not ready |
 | `/bloodhound:litter <goal>` | Up to `maxPack` design variants side by side, with screenshots |
 | `/bloodhound:report [run-id \| folder] [numbers \| apa]` | The results as an A4 PDF; starts no hunt |
 | `/bloodhound:kennel [maxPack 6 maxPups 8 \| models build sonnet \| reset]` | Show or set the caps and models for new hunts; starts no hunt |

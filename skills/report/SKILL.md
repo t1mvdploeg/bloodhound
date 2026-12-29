@@ -22,7 +22,7 @@ Title, author and year are often not in the research files. Open the link and ta
 
 ## Ask, in one round
 
-Only what you do not know yet: for whom, by whom, the status (for example Draft or Confidential), the language, and for `advice` with sources the source style (`numbers`, the default, or `apa`). The arguments and the hunt's intake already answer some of these. When another skill asks for the report as part of its own end (sniff), ask nothing: leave out what you do not know.
+Only what you do not know yet: for whom, by whom, the status (for example Draft or Confidential), the language, and for `advice` with sources the source style (`numbers`, the default, or `apa`). The arguments and the hunt's intake already answer some of these.
 
 ## Write
 

@@ -1,6 +1,6 @@
 ---
 name: sniff
-description: "Use when the user types /bloodhound:sniff [all] [fix], or wants a release check before shipping: a code review, a user test of the site or app, and the project's tests and leak check in one hunt, with one overview that says ready or not ready. Also use when a `[bloodhound]` message arrives in a session that runs a sniff hunt."
+description: "Use when the user types /bloodhound:sniff [all] [fix], or wants a release check before shipping: a code review, a user test of the site or app, and the project's tests and leak check in one hunt, with one Markdown list of the bugs to fix and a first line that says ready or not ready. Also use when a `[bloodhound]` message arrives in a session that runs a sniff hunt."
 ---
 
 # Sniff
@@ -22,7 +22,7 @@ You are the alpha of a sniff hunt: the sniff test before something ships. The hu
 Run the questionnaire of the alpha skill (Start, step 2: both rounds, never skipped); the points below belong in round 1. Settle:
 - the scope, as above;
 - the code angles: bugs and security by default (a light hunt); performance, test coverage and dead code on request;
-- whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs, and the overview says so;
+- whether there is a site or app, and how it starts or where it runs, as in the trail skill's Scope (port list, port in use). Then the flows, one pack each. No site or app: no flow packs;
 - the checks: the test command (from `package.json`, `Cargo.toml`, the project's CLAUDE.md, or ask) and `scripts/leak-check.mjs` if the project has one, with its arguments;
 - the oplevercheck: only if the skill `oplevercheck-website` is installed and the project is a site. Offer it; it is not part of the plugin;
 - the models: angle, flow and oplevercheck packs and their confirm pups the review model; the checks pack the build model (pass it as `add_pack({ model })`: a check pack starts on the review model otherwise).
@@ -54,24 +54,23 @@ When every pack is approved, write `docs/release/<topic>/overview.md` yourself:
    - `Not ready`: a confirmed finding of medium or higher, or a failing check;
    - `Not fully checked: <parts>`: nothing is red, but a chosen part did not run (for example the leak check script is missing), or a flow or the oplevercheck ran against an app whose commit is not verified (see Which commit ran in the trail skill). Such a part is `not checked` for this commit, with its result next to it. Never `Ready` while a chosen part is `not checked`;
    - `Ready`: every chosen part ran and is green.
-2. Per part (each angle, each flow, each check command, the oplevercheck): `green`, `red` or `not checked`, with a link to its report. Parts the project does not have (no site, so no flows) are listed once as `not applicable`; they do not block `Ready`.
-3. The confirmed findings by severity (critical first), each with the part, where or the steps, and the scenario or screenshot.
-4. The rejected findings in a line each.
+2. `## Bugs to fix`: the confirmed findings that a change in this project can fix, critical first and low ones too, a failing check included. Per bug: a number, the title and severity; where (`file:line`, or the page); what goes wrong and how to repeat it; the fix in a line or two (say so when it is a guess); a link to the screenshot if there is one. Someone who opens only this file can start fixing. No bugs: say so in one line.
+3. `## Not in the list`, only when there is something: a line per confirmed finding that no change here can fix, and per part that was not checked, with the reason. Parts the project does not have (no site, so no flows) are not named here and do not block `Ready`.
 
-Then make the report as a PDF next to `overview.md` (also when it says `Ready`): follow the `bloodhound:report` skill, kind `release`, and ask no questions. Its `state` is the first words of the overview, the parts that did not run go in `text`, and every red part (a failing check too) has its finding. If no PDF can be made, say so in one line and go on.
+Nothing else goes in it: no list of green parts and no rejected findings (those stay in the pack reports). Make no PDF; when the user asks for one, use the `bloodhound:report` skill.
 
-Without `fix`, give the user the overview and the report and follow Finish in the alpha skill.
+Without `fix`, give the user `overview.md` and follow Finish in the alpha skill.
 
 ## Fix and retest (with `fix`)
 
-1. Group the confirmed findings of medium and higher into build packs (about three big tasks per pack at most), as in the alpha skill: worktree, brief, `verify` with the test command, the normal review. Their brief says: do not use Claude in Chrome. Low findings stay in the overview.
+1. Group the confirmed findings of medium and higher into build packs (about three big tasks per pack at most), as in the alpha skill: worktree, brief, `verify` with the test command, the normal review. Their brief says: do not use Claude in Chrome. Low findings stay in the list.
 2. When a fix is approved, check that `git -C <worktree> rev-parse HEAD` is the approved commit. Retest each red part on that fix with a new check pack: an approved pack cannot be registered again, so its name is `<part>-retest-<n>`, and it counts toward `maxPack`. Every retest pack runs in the report worktree (`cwd: <report worktree>`, report `docs/release/<topic>/<part>-retest-<n>.md`), never in the fix worktree: a session started in `.claude/worktrees/bh-<name>` can be taken over as that build pack.
    - angle part: the same brief, with the scope `git diff <base>..<fix commit>` and the code read with `git show <fix commit>:<path>`, as in the nose skill's Scope for ranges;
    - checks part: the same brief, with each command run in the fix worktree (Bash: `(cd "<worktree>" && <command>)`, PowerShell: `Push-Location "<worktree>"; try { <command> } finally { Pop-Location }`);
    - flow part: as in the trail skill's Fix and retest (temporary server from the worktree on a free port that is not in the user's port list, one at a time), with the report path above.
    While a retest runs against a build pack's fix, give that build pack no new work: a new commit there would move what the retest checks.
 3. Green means the part is done; red means a new fix round on the same build pack and a retest with the next `<n>`. After 3 rounds for one part, ask the user.
-4. Add the retests to `overview.md`, and make the report again. Parts fixed this way say `green after fix, not merged`: merging waits for the user.
+4. Update `overview.md`: a bug whose retest is green gets `fixed on <branch>, not merged` behind its title and stays in the list (merging waits for the user); a new bug from a retest is added. The first line says `Not ready` until the fixes are merged.
 
 Then follow Finish in the alpha skill. Do not commit or push unless the user asks. At finish, and when you stop or escalate early, tell the user in one line that a pack may have left a Chrome tab or window open, and stop every temporary server you started.
 
