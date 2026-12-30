@@ -54,7 +54,8 @@ test('summaryLine', async () => {
   expect(summaryLine(ps, alpha(62, 41))).toBe('3 packs · 1 needs you · 5h 62% · week 41%')
   expect(summaryLine(ps, alpha(null, null))).toBe('3 packs · 1 needs you · usage –')
   expect(summaryLine(ps, null)).toBe('3 packs · 1 needs you · usage –')
-  expect(summaryLine([...ps, { ...ps[0]!, status: 'waiting', question: 'which db?' } as any], null)).toBe('4 packs · 2 need you · usage –')
+  expect(summaryLine([...ps, { ...ps[0]!, status: 'waiting', question: 'which db?' } as any], null)).toBe('4 packs · 1 needs you · usage –') // still the alpha's
+  expect(summaryLine([...ps, { ...ps[0]!, status: 'waiting', question: 'x', forUser: 'which db?' } as any, { ...ps[0]!, status: 'waiting', taste: 'asked' } as any], null)).toBe('5 packs · 3 need you · usage –')
 })
 
 test('rollCost: first reading starts before at 0', () => expect(rollCost(undefined, 1.5, 's1')).toEqual({ usd: 1.5, before: 0, session: 's1' }))

@@ -6,6 +6,7 @@ import { claim, esc, liveOwner, me, onDone, packActivate, tell } from './pack'
 import { closePanes, openPanes, statusWord } from './panes'
 import { worktreeBranch, worktreeHead } from './git'
 import { dirty } from './verify'
+import { LANDED, landedWords } from './landed'
 import { stopSession } from './sessions'
 
 type On = Parameters<Register>[0]
@@ -87,10 +88,14 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
   const branches = new Map<string, string | null>()
   for (const p of packs) if (p.kind === 'build' && p.cwd) branches.set(p.name, await worktreeBranch($, p.cwd).catch(() => null))
   const SAFE_REF = /^[A-Za-z0-9_./-]+$/
+  // Only the quick look: tests on the merged result are check_landed's, before the stop.
+  const landed = await landedWords($, await readRun($, run).catch(() => null), packs).catch(() => ({}) as Record<string, string>)
+  const loose = Object.entries(landed).filter(([, w]) => w !== LANDED)
   // The register knows what was made; the alpha does the removing, so nothing is deleted unasked.
   const cleanup = [
+    ...loose.map(([name, w]) => `NOT MERGED: ${name} (${packs.find((p) => p.name === name)!.pinned!.slice(0, 12)}): ${w}. Keep its worktree and branch${SAFE_CWD.test(packs.find((p) => p.name === name)!.cwd ?? '') ? ` (${packs.find((p) => p.name === name)!.cwd})` : ''} until the user knows where the work is`),
     // Only a plain path and name are printed as commands (nothing a shell would expand or end the quotes with).
-    ...packs.filter((p) => p.kind === 'build' && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => {
+    ...packs.filter((p) => p.kind === 'build' && !loose.some(([n]) => n === p.name) && p.cwd && SAFE_CWD.test(p.cwd) && /^[A-Za-z0-9_-]+$/.test(p.name)).flatMap((p) => {
       const b = branches.get(p.name)
       // Only a bloodhound branch is named, with -d: git keeps one that is not merged (round 2 of 0.8.0 kept such a branch by hand).
       // The note is a line of its own: text after the command reaches git as arguments in zsh or cmd.

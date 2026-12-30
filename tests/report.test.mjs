@@ -192,7 +192,7 @@ test('release check: ready with nothing, and many findings', () => {
 
 test('a wrong block names itself', () => {
   refuses(withBlocks([{ p: 'ok' }, { quote: 'x' }]), /chapter 1 \("One"\), block 2: a block has exactly one of/)
-  refuses({ ...demo.short(), kind: 'memo' }, /"kind" is "advice" or "release"/)
+  refuses({ ...demo.short(), kind: 'memo' }, /"kind" is "advice", "release" or "brief"/)
 })
 
 test('the output never overwrites a file', () => {
@@ -283,7 +283,7 @@ test('no value of the input becomes markup', () => {
 test('the examples in references/input.md are accepted', () => {
   const doc = readFileSync(new URL('../skills/report/references/input.md', import.meta.url), 'utf8')
   const examples = [...doc.matchAll(/```json\r?\n([\s\S]*?)```/g)].map(m => JSON.parse(m[1]))
-  assert.deepEqual(examples.map(e => e.kind), ['advice', 'release'])
+  assert.deepEqual(examples.map(e => e.kind), ['advice', 'release', 'brief'])
   for (const e of examples) assert.ok(html(e))
   assert.ok(html(examples[0], 'apa'))
 })
@@ -299,6 +299,14 @@ test('the page numbers in the contents are those of the printed PDF', { skip: !b
     assert.ok(n > 2, `no page number for ${title} in the contents`)
     assert.match(page(n), new RegExp(`^ *(\\d\\d +)?${title} *$`, 'm'), `${title} is not on page ${n}`)
   }
+}))
+
+test('a brief is one page, and is refused when it is more', { skip: browser ? false : 'no browser', timeout: 120_000 }, () => inFolder(async dir => {
+  const input = { kind: 'brief', lang: 'en', title: 'Harbour Bakery', date: '2026-12-14', intro: 'Two shops.{1}', blocks: [{ h: 'Ask them' }, { list: ['How many calls?'] }], sourceList: [source()] }
+  assert.match(await run(dir, 'b', input), /\(1 page\)/)
+  await assert.rejects(run(dir, 'c', { ...input, blocks: Array.from({ length: 30 }, () => ({ p: 'A long line about the bakery. '.repeat(20) })) }), /a brief is one page and this is \d+/)
+  refuses({ ...input, intro: 'No source.' }, /never used/)
+  refuses({ ...input, blocks: [] }, /"blocks"/)
 }))
 
 test('the verdict cannot contradict the parts and findings', () => {

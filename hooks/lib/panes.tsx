@@ -6,10 +6,11 @@ import { silent } from './heartbeat'
 import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from './runs'
 import { getRole } from './role'
 import { LOGO } from './logo'
+import { approvedBuilds } from './landed'
 
 type On = Parameters<Register>[0]
 type Dollar = any
-type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number; startedAt?: string; verdicts?: Record<string, Verdict> }
+type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number; startedAt?: string; verdicts?: Record<string, Verdict>; landed?: Record<string, string> }
 
 const ALPHA_PANE = 'bloodhound-alpha'
 const PACK_PANE = 'bloodhound-pack'
@@ -102,7 +103,7 @@ function head(p: PaneT, sub?: string) {
 export function statusWord(p: PackFile): string {
   switch (p.status) {
     case 'working': return 'working'
-    case 'waiting': return 'question for alpha'
+    case 'waiting': return p.taste === 'asked' ? 'your look' : p.forUser ? 'question for you' : 'question for alpha'
     case 'review': return 'in review'
     case 'rejected': {
       const why = (p.lastFromAlpha ?? '').slice(0, 40)
@@ -119,7 +120,7 @@ export function statusWord(p: PackFile): string {
 // The status word on a pane row: a rejection's reason goes on the detail line, and a narrow pane gets shorter words.
 export function paneWord(p: PackFile, compact: boolean): string {
   switch (p.status) {
-    case 'waiting': return p.taste === 'asked' ? 'your look' : compact ? 'asking' : 'asking alpha'
+    case 'waiting': return p.taste === 'asked' ? 'your look' : p.forUser ? (compact ? 'for you' : 'asking you') : compact ? 'asking' : 'asking alpha'
     case 'review': return compact ? 'review' : 'in review'
     case 'rejected': return 'rejected'
     case 'handover': return compact ? 'handover' : 'handing over'
@@ -131,12 +132,13 @@ export function paneWord(p: PackFile, compact: boolean): string {
 const GLYPH: Record<PackFile['status'], string> = { working: '●', waiting: '◐', review: '◐', rejected: '×', approved: '✓', stuck: '!', paused: '‖', planned: '○', pups: '◎', handover: '↻' }
 
 type Need = { name: string; what: string; kind: 'stuck' | 'howl' | 'question' | 'taste' }
-// One line per pack that needs the user: stuck first, then a howl, then a question.
+// One line per pack that needs the user: a question only once the alpha passed it on (or let it wait too long).
 function needsYou(packs: PackFile[], nowMs: number, l: Limits): Need[] {
   return packs.flatMap((p): Need[] => {
     if (p.status === 'stuck') return [{ name: p.name, what: p.rejections >= l.maxRejections ? `rejected ${plural(p.rejections, 'time')}` : 'needs a decision', kind: 'stuck' }]
     if (silent(p, nowMs, l)) return [{ name: p.name, what: `silent ${mins(p.lastProgressAt, nowMs)} min`, kind: 'howl' }]
-    if (p.status === 'waiting' && p.question) return [{ name: p.name, what: p.question.replace(/^taste: /, ''), kind: p.taste === 'asked' ? 'taste' : 'question' }]
+    if (p.status === 'waiting' && p.taste === 'asked') return [{ name: p.name, what: (p.question ?? '').replace(/^taste: /, ''), kind: 'taste' }]
+    if (p.forUser) return [{ name: p.name, what: p.forUser.split('\n').join(' '), kind: 'question' }]
     return []
   })
 }
@@ -188,6 +190,17 @@ export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): L
     p.blank()
   }
 
+  const asking = v.packs.filter((x) => x.status === 'waiting' && x.question && !needs.some((n) => n.name === x.name))
+  if (asking.length) {
+    p.section('WITH ALPHA', undefined, [[end, String(asking.length)]])
+    for (const x of asking) {
+      p.put(p.r, m, x.name, { fg: K.fg })
+      const c = m + len(x.name) + 1
+      p.put(p.r++, c, fit(x.question!.split('\n').join(' '), end - c + 1), { fg: K.dim })
+    }
+    p.blank()
+  }
+
   const compact = W < 40, ctxEnd = end - 7, gap = compact ? 1 : 2
   // Name and status share the room left of the ctx column; a long name is shortened, never the figures.
   const nameW = Math.min(Math.max(0, ...v.packs.map((x) => len(x.name))), ctxEnd - 4 - (m + 2) - gap - 6)
@@ -215,6 +228,10 @@ export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): L
   const total = spent.some((n) => n !== null) || mine !== null ? spent.reduce<number>((s, n) => s + (n ?? 0), 0) + (mine ?? 0) : null
   p.kv('cost', total === null ? '–' : `${usd(total)}${mine === null ? '' : ` (alpha ${usd(mine)})`}`)
   if (u && (u.fiveHour !== null || u.week !== null)) p.kv('usage', `5h ${pct(u.fiveHour)} · week ${pct(u.week)}`)  // no reading: no line
+  if (v.landed) {
+    const words = v.packs.map((x) => v.landed![x.name] ?? ''), red = words.some((w) => w.includes('tests red'))
+    p.kv('landed', `${words.filter((w) => w.startsWith('landed')).length} of ${approvedBuilds(v.packs).length}${red ? ' · tests red' : ''}`, { fg: red ? K.red : K.fg })
+  }
   p.kv('context', `alpha ${pct(a?.contextPct)}`)
   if (a?.paused) p.kv('state', 'paused')
   return p.lines()
@@ -273,7 +290,7 @@ export async function refresh($: Dollar): Promise<void> {
       const packs = r.role === 'alpha' ? await listPacks($, r.run) : [await readPack($, r.run, r.name ?? '')].filter((p) => p !== null)
       const verdicts: Record<string, Verdict> = {}
       for (const p of packs) { const d = await readVerdict($, r.run, p.name).catch(() => null); if (d) verdicts[p.name] = d }
-      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, startedAt: run.createdAt, alpha: await readAlpha($, r.run), packs, verdicts }
+      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, startedAt: run.createdAt, alpha: await readAlpha($, r.run), packs, verdicts, ...(run.landed ? { landed: run.landed } : {}) }
     }
   } catch { /* stays ok: false */ }
   await $.state.set(viewRef, v)

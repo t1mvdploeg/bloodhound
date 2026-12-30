@@ -80,6 +80,12 @@ const pdfOf = async (doc, browser) => withBrowser(browser, async ({ print, dom }
     checkWidth(places(pdf))
     return { pdf, pages: places(pdf).count, notes: [] }
   }
+  if (doc.kind === 'brief') {
+    const seen = places(await print(doc.render({ probe: true })))
+    checkWidth(seen)
+    need(seen.count === 1, 'report', `a brief is one page and this is ${seen.count}; cut what the reader can do without`)
+    return { pdf: await print(doc.render()), pages: 1, notes: [] }
+  }
   const found = (await dom(coverMeasure(doc.cover))).match(/\[\[(.*)\]\]/s)
   if (!found) throw new Error('the browser did not measure the cover')
   const fit = JSON.parse(decodeURIComponent(found[1]))
@@ -129,7 +135,7 @@ export const main = async (argv, say = console.log) => {
       failed = e.killed ? 'the browser took too long' : `the browser failed (${String(e.message).split('\n')[0].slice(0, 200)})`
     }
   }
-  say(`report: no PDF, ${failed}. Open ${writeNew(target.replace(/\.pdf$/i, '') + '.html', html)} in a browser and print it to PDF.`)
+  say(`report: no PDF, ${failed}. Open ${writeNew(target.replace(/\.pdf$/i, '') + '.html', html)} in a browser and print it to PDF.${doc.kind === 'brief' ? ' Nobody checked that it is one page: look.' : ''}`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

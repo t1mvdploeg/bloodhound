@@ -1,6 +1,6 @@
 ---
 name: trail
-description: "Use when the user types /bloodhound:trail <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Also use when a `[bloodhound]` message arrives in a session that runs a qa hunt."
+description: "Use when the user types /bloodhound:trail <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Not for one known bug that needs its cause found: use bite. Also use when a `[bloodhound]` message arrives in a session that runs a qa hunt."
 ---
 
 # Trail

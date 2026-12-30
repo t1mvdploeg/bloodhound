@@ -312,10 +312,33 @@ ${notChecked.length ? `${h2(L.notChecked)}<p>${notChecked.join(' ')}</p>` : ''}<
   return { kind: 'release', render }
 }
 
+// ---------- the brief: exactly one page, for someone who reads it on the way in ----------
+export const brief = input => {
+  const list = input.sourceList ?? []
+  need(Array.isArray(list), 'report', '"sourceList" must be a list')
+  if (list.length) checkSources(list, 'numbers')
+  const blocks = array(input.blocks, 'report', 'blocks', 30)
+  const render = ({ probe = false } = {}) => {
+    const w = writer(input, 'numbers'), L = w.L
+    const title = text(input.title, 'report', 'title')
+    const short = limit(input.short ?? title, 70, '"short" (or "title")')
+    const date = day(text(input.date, 'report', 'date'), L)
+    const footer = limit([input.by, date].filter(Boolean).map(s => String(s).replace(/\.$/, '')).join('. '), 110, '"by" and "date" together')
+    const body = `<section class="sum-p tight"><h1 class="first">${esc(title)}</h1>
+<p>${w.inline(text(input.intro, 'report', 'intro'), 'intro')}</p>${figures(w, input.figures, 'report')}
+${blocks.map((b, i) => w.block(b, blocks[i + 1], `block ${i + 1}`)).join('')}
+${list.length ? `<h2>${esc(L.sources)}</h2><div>${numbered(list, L)}</div>` : ''}<a id="end"></a></section>`
+    list.forEach((s, i) => need(w.used.has(i + 1), `source ${i + 1} (${s.title ?? 'no title'})`, 'is never used; cite it with {n} or "from", or take it out'))
+    return document_(plain(title), L.lang, image => pageRule(image, short, footer), body, probe ? ['end'] : [])
+  }
+  return { kind: 'brief', render }
+}
+
 export const load = (input, style) => {
   need(input && typeof input === 'object' && !Array.isArray(input), 'report', 'the input is one JSON object')
   if (input.kind === 'release') return release(input)
-  if (input.kind !== 'advice') throw new Refusal('report: "kind" is "advice" or "release"')
+  if (input.kind === 'brief') return brief(input)
+  if (input.kind !== 'advice') throw new Refusal('report: "kind" is "advice", "release" or "brief"')
   const s = style ?? input.sources ?? 'numbers'
   need(['numbers', 'apa'].includes(s), 'report', '"sources" is "numbers" or "apa"')
   return advice(input, s)

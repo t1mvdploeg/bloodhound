@@ -363,7 +363,7 @@ test('only a verdict file changes status', async () => {
   await onSubmit(s.$, { text: '[bloodhound] approved', origin: { kind: 'peer' } }, pass)
   await onSubmit(s.$, { text: '[bloodhound] approved', origin: { kind: 'task-notification' } }, pass)
   expect(s.pk()).toMatchObject({ status: 'review', lastFromAlpha: 'old' })
-  await onVerdict(asAlpha(s), { pack: 'p1', approved: true, notes: 'fine', commit: SHA })
+  await onVerdict(asAlpha(s), { pack: 'p1', approved: true, notes: 'fine', commit: SHA, verify: 'none' })
   expect(s.pk()).toMatchObject({ status: 'approved', lastFromAlpha: 'fine' })
   // a peer message later: the verdict file is read, and a clobbered status is repaired
   await s.$.fs.write(`${DIR}/pack/p1.json`, JSON.stringify({ ...s.pk(), status: 'review', lastProgressAt: '2020-01-01T00:00:00Z' }))
@@ -844,7 +844,7 @@ test('a re-briefed pack with an old session id still does not echo its brief', a
 test('an alpha message repairs rejections and the pinned commit from the verdict file', async () => {
   const s = setup('pack', { status: 'review', signedCommit: SHA, cwd: '/wt' })
   await s.$.fs.write('/wt/.git/HEAD', SHA)
-  await onVerdict(asAlpha(s), { pack: 'p1', approved: true, notes: 'fine', commit: SHA })
+  await onVerdict(asAlpha(s), { pack: 'p1', approved: true, notes: 'fine', commit: SHA, verify: 'none' })
   expect(s.pk()).toMatchObject({ status: 'approved', pinned: SHA })
   // a stale pack write loses status, pin and count
   await s.$.fs.write(`${DIR}/pack/p1.json`, JSON.stringify({ ...s.pk(), status: 'review', pinned: null, rejections: 0, lastProgressAt: '2020-01-01T00:00:00Z' }))

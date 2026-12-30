@@ -8,9 +8,13 @@ const fwd = (p: string) => p.split(String.fromCharCode(92)).join('/')
 export const isAbs = (p: string) => /^([A-Za-z]:)?\//.test(fwd(p))
 export const absIn = (folder: string, p: string) => (isAbs(p) ? fwd(p) : `${fwd(folder).replace(/\/+$/, '')}/${fwd(p)}`)
 
+// Whatever the exit code; null when git could not run.
+export async function gitRaw($: Dollar, cwd: string, args: string[]): Promise<Out | null> {
+  return Promise.resolve().then(() => $.process.run(['git', ...args], { cwd, timeoutMs: 60_000 })).catch(() => null)
+}
 // null when git failed or could not run.
 async function git($: Dollar, cwd: string, args: string[]): Promise<Out | null> {
-  const r: Out | null = await Promise.resolve().then(() => $.process.run(['git', ...args], { cwd, timeoutMs: 60_000 })).catch(() => null)
+  const r = await gitRaw($, cwd, args)
   return r?.exitCode === 0 ? r : null
 }
 

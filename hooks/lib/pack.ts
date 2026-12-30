@@ -1,13 +1,14 @@
 import type { Register } from 'claude-code'
 import type { PackFile } from './types'
 import { alphaAlive, isProgress, rollCost, stopDecision, usageAction } from './rules'
-import { appendLog, currentRun, limitsFor, modelsFor, modifyJson, modifyPack, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, safeId, writePack } from './runs'
+import { appendLog, currentRun, limitsFor, listPacks, modelsFor, modifyJson, modifyPack, newPack, readAlpha, readPack, readRun, readVerdict, root, runDir, safeId, writePack } from './runs'
 import { getRole, setRole } from './role'
 import { CHECK_RULES, PACK_RULES, PAUSE_LINE, RESEARCH_RULES, SCREEN_RULE, TASTE_ASKED, TASTE_OPEN } from './prompts'
 import { sourceGaps, sourcesPath } from './research'
 import { openPanes } from './panes'
 import { worktreeHead } from './git'
 import { absIn, changedFiles, dirty, isAbs } from './verify'
+import { conflictLines } from './landed'
 import { leave, liveSessions } from './sessions'
 import { findingGaps, findingsPath, goodBelow, IMAGE, insideDir } from './check'
 
@@ -47,7 +48,7 @@ export async function claim($: Dollar, run: string, p: PackFile): Promise<void> 
     const other = !!x.sessionId && x.sessionId !== sid
     return { ...x, sessionId: sid, updatedAt: new Date().toISOString(),
       ...(other ? { oldSessions: [...new Set([...(x.oldSessions ?? []), x.sessionId!])] } : {}),
-      ...(other && x.status === 'waiting' ? { status: 'working' as const, question: null } : {}) }
+      ...(other && x.status === 'waiting' ? { status: 'working' as const, question: null, ...(x.parked ? {} : { forUser: null }) } : {}) }
   }
   // A pack file that is not there yet (bloodhound-join) is written as given.
   if (await readPack($, run, p.name)) await modifyPack($, run, p.name, (x) => write({ ...p, ...x, cwd: x.cwd ?? p.cwd }))
@@ -172,7 +173,7 @@ export async function onAsk($: Dollar, e: any) {
   const question = String(e.question ?? '')
   // A question after done keeps the sign-off: going back to waiting would close the stop gate on a pack that is finished.
   let signed: string | null = null
-  await update($, m, (p) => { signed = ['review', 'approved'].includes(p.status) ? p.status : null; return signed ? { question } : { status: 'waiting', question } })
+  await update($, m, (p) => { signed = ['review', 'approved'].includes(p.status) ? p.status : null; return { ...(signed ? {} : { status: 'waiting' as const }), question, forUser: null, parked: false } })
   const keep = !!signed
   await logEvent($, m, 'asked the alpha')
   await tell($, m, `[bloodhound] question from ${m.name}: ${esc(question)}`)
@@ -313,10 +314,22 @@ export async function onDone($: Dollar, e: any) {
     return { result: 'Already waiting for review; the alpha was reminded.' }
   }
   if (e.commit && !isFullHash(String(e.commit))) return { deny: BAD_COMMIT }
-  await update($, m, () => ({ status: 'review', blocksInRow: 0, question: null, signedCommit: e.commit ? String(e.commit) : null }))
+  await update($, m, (cur) => ({ status: 'review', blocksInRow: 0, question: null, ...(cur.parked ? {} : { forUser: null }), signedCommit: e.commit ? String(e.commit) : null }))
   await logEvent($, m, `signed off (commit ${e.commit ? oneLine(String(e.commit)) : 'none'})`)
-  await tellSignOff($, m, p, e, p?.evidence === 'screens' && p.kind === 'build' ? await staleScreens($, p, e.screens, e.commit) : '')
+  const stale = p?.evidence === 'screens' && p.kind === 'build' ? await staleScreens($, p, e.screens, e.commit) : ''
+  await tellSignOff($, m, p, e, stale + (p?.kind === 'build' && e.commit ? await clashes($, m, p, String(e.commit)) : ''))
   return { result: 'Signed off. Stop here; the alpha will review.' }
+}
+
+// The merge tried out against every other finished build pack: told now, not on the day of the merge. It holds nothing up.
+async function clashes($: Dollar, m: Me, p: PackFile, commit: string): Promise<string> {
+  const cwd = await folder($, p)
+  const others = (await listPacks($, m.run).catch(() => [])).filter((x) => x.name !== p.name && x.kind === 'build')
+    .flatMap((x) => { const c = x.status === 'approved' ? x.pinned : x.status === 'review' ? x.signedCommit : null; return c ? [{ name: x.name, commit: c }] : [] })
+  if (!cwd || !others.length) return ''
+  const r = await conflictLines($, cwd, commit, others)
+  if (r.old) await logEvent($, m, 'conflict check skipped: this git has no merge-tree --write-tree (2.38 or newer)')
+  return r.lines.map((l) => `\nWarning: ${esc(l)}`).join('')
 }
 
 async function tellSignOff($: Dollar, m: Me, p: PackFile | null, e: any, warning: string): Promise<void> {

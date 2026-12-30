@@ -20,11 +20,23 @@ test('alpha pane: needs-you section only when something needs the user', () => {
   const i = stuck.findIndex((x) => x.includes('NEEDS YOU'))
   expect(stuck[i]).toMatch(/^ {2}NEEDS YOU ─+ 1$/)
   expect(stuck[i + 1]).toMatch(/^ ▌s rejected 3 times +stuck$/)
-  const many = plain(alphaLines(v({ packs: [pk('s', { status: 'stuck' }), pk('h', { lastProgressAt: at(34) }), pk('q', { status: 'waiting', question: 'which db?' }), pk('w', { status: 'waiting' })] }), t0))
+  const many = plain(alphaLines(v({ packs: [pk('s', { status: 'stuck' }), pk('h', { lastProgressAt: at(34) }), pk('q', { status: 'waiting', question: 'raw', forUser: 'which db?' }), pk('w', { status: 'waiting', question: 'which port?' })] }), t0))
   expect(find(many, /NEEDS YOU/)).toMatch(/ 3$/)
   expect(find(many, /^ ▌h /)).toBe(' ▌h silent 34 min                 howl')
   expect(find(many, /^ ▌q /)).toMatch(/which db\? +question$/)
-  expect(many.some((x) => x.startsWith(' ▌w'))).toBe(false) // waiting without a question is the alpha's to answer
+  expect(many.some((x) => x.startsWith(' ▌w'))).toBe(false) // the alpha has not passed it on
+  const w = many.findIndex((x) => /WITH ALPHA ─+ 1$/.test(x))
+  expect(many[w + 1]).toBe('  w which port?')
+  const look = plain(alphaLines(v({ packs: [pk('l', { status: 'waiting', taste: 'asked', question: 'taste: the first screen' })] }), t0))
+  expect(find(look, /^ ▌l /)).toMatch(/the first screen +taste$/)
+})
+
+test('alpha pane: landed work is counted against every approved build pack', () => {
+  const done = (n: string) => pk(n, { status: 'approved', pinned: 'a'.repeat(40) })
+  const l = plain(alphaLines(v({ packs: [done('a'), done('b')], landed: { a: 'landed, tests green', b: 'not on main (not merged yet, or squashed or rebased)' } }), t0))
+  expect(find(l, /^ {2}landed/)).toBe('  landed   1 of 2')
+  expect(find(plain(alphaLines(v({ packs: [done('a')], landed: { a: 'landed, tests red' } }), t0)), /^ {2}landed/)).toBe('  landed   1 of 1 · tests red')
+  expect(plain(alphaLines(v({ packs: [done('a')] }), t0)).some((x) => x.startsWith('  landed'))).toBe(false)
 })
 
 test('alpha pane: the needs-you label and its bar are red', () => {

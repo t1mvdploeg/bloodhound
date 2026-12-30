@@ -6,7 +6,10 @@ export const LIMITS: Limits = { noNewAt: 85, pause5hAt: 95, pauseWeekAt: 98, max
 export interface Models { build: string; review: string; search: string }
 export const MODELS: Models = { build: 'sonnet', review: 'opus', search: 'haiku' }
 export interface RunFile { id: string; goal: string; createdAt: string; mandate: string; decisions: string[]; criteria: string[]; limits?: Partial<Limits>; maxHeavy?: number; answers?: Record<string, string>; models?: Models; reportCommit?: string
-  away?: boolean } // the user said they are away: only then may the alpha judge a look for them
+  away?: boolean // the user said they are away: only then may the alpha judge a look for them
+  root?: string; base?: string | null // the project folder and the branch it was on at the start: where approved work should land
+  landed?: Record<string, string> // per approved build pack, what check_landed last found
+  follows?: string } // the hunt this one corrects
 export interface AlphaFile { sessionName: string; heartbeat: string; contextPct: number | null; usage: { fiveHour: number | null; week: number | null; resetsAt: string | null; at?: string; fiveResetsAt?: string | null; weekResetsAt?: string | null }; cost?: { usd: number | null; before: number; session: string | null }; paused: null | { until: string | null; reason: string; by?: 'five' | 'week' }; notified?: { handover?: boolean; stuck?: string[]; noNew?: boolean; noUsage?: { since: string; told?: boolean } | null; waits?: Record<string, { key: string; since: string; told?: boolean }> } }
 export interface PackFile { name: string; sessionId: string | null; branch: string | null; worktree: string | null; status: PackStatus; contextPct: number | null; lastStep: string; question: string | null; checks: { name: string; ok: boolean }[]; lastFromAlpha: string | null; alphaMessage?: string | null; alphaMessages?: { at: string; text: string }[]; seenAt?: string; blocksInRow: number; totalBlocks: number; usage?: { fiveHour: number | null; week: number | null; at: string }; progressSinceBlock: boolean; userStop: boolean; updatedAt: string
   kind: 'build' | 'research' | 'check'; cwd: string | null; dependsOn: string[]; fields: string[]; report: string | null; lastProgressAt: string
@@ -16,6 +19,8 @@ export interface PackFile { name: string; sessionId: string | null; branch: stri
   model?: string | null; verify?: string | null; evidence?: 'screens' | null
   ports?: number[]; registeredAt?: string // the dev-server ports of the brief; an approval stops what started on them since
   headAtStart?: string | null; pupsAtStart?: number
+  forUser?: string | null // the open question is with the user now, not with the alpha
+  parked?: boolean // the pack goes on without the answer: the question outlives its sign-off, verdict and session
   verifyBy?: 'alpha' | null // the alpha runs verify (longer than the mod may wait); else the mod does, at the approval
   startCommit?: string | null // what a build pack's new worktree started from
   dirtyAtJoin?: string[] // what lay uncommitted in the folder before a joined session became the pack: not its work

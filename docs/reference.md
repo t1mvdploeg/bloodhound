@@ -19,14 +19,16 @@ For people who read the code or debug a hunt. The README covers what you type; t
 
 | Who | Name | What it does |
 | --- | --- | --- |
-| alpha tool | `start_run({ goal, mandate, criteria, decisions, answers, away?, limits? })` | Create a hunt and become its alpha. Refused without all eight `answers` (see [Start of a hunt](#start-of-a-hunt)) |
+| alpha tool | `start_run({ goal, mandate, criteria, decisions, answers, away?, follows?, limits? })` | Create a hunt and become its alpha. Refused without all eight `answers` (see [Start of a hunt](#start-of-a-hunt)). `follows: '<run-id>'` makes it a correction round: answers left out come from that hunt, marked `From <run-id>`, except `purpose` and `result` |
 | alpha tool | `resume_run({ id })` | Take over a hunt. Returns the handover text, one line per pack (kind, status, commit, open question), the last ten lines of `log.md`, the caps and the models. For a hunt from before 0.13 it also says to read all of `log.md` |
 | alpha tool | `stop_run()` | End a hunt |
 | alpha tool | `handover_alpha({ text, force? })` | Write `handover.md` and open a new terminal that resumes the hunt (see [Handover](#handover)) |
 | alpha tool | `add_pack({ name, kind, cwd, dependsOn?, fields?, report?, model?, verify?, verifyBy?, taste?, evidence?, ports? })` | Register a pack before it starts. `kind`: `build`, `research` or `check`. `model`: overrides the run's model for this pack. `ports`: its dev-server ports, stopped on approval (Windows; macOS and Linux through `lsof`). `verify`: the exact test command; the pack must run it and the mod runs it again at the approval. `verifyBy: 'alpha'`: for tests over 10 minutes, the alpha runs them instead. `taste: true`: the pack makes one screen first (see [Taste stop](#taste-stop)). `evidence: 'screens'`: the pack must hand in screenshots. Also makes the report worktree |
 | alpha tool | `start_pack({ pack, brief, from?, model? })` | Start a registered pack: makes the worktree it needs (a build pack's from `from`, a full commit hash, or the project HEAD) with the project's local settings, writes `briefs/<name>.md` and runs `claude --bg` in the pack's folder. Model: `model`, else the pack's, else the run's review model for a check pack and build model otherwise. In a folder without git, a research pack starts in the project folder. Refused while a session still runs the pack, and for a new pack at the usage limit |
-| alpha tool | `tell_pack({ pack, text })` | Message a pack (answers, re-briefs, extra work). The text is stored in the pack file and shown in the pack's rules under `Messages from the alpha` (a peer message could be forged); the last ten are kept, also after a handover |
+| alpha tool | `tell_pack({ pack, text, keepQuestion? })` | Message a pack (answers, re-briefs, extra work). It counts as the answer to an open question, unless `keepQuestion` parks that question: then it stays under `NEEDS YOU`, also after the sign-off. The text is stored in the pack file and shown in the pack's rules under `Messages from the alpha` (a peer message could be forged); the last ten are kept, also after a handover |
 | alpha tool | `verdict({ pack, approved, notes, commit?, piece?, by?, tests? })` | Approve or reject a pack; with `piece: 'taste'`, only its first screen. See [Verdicts](#verdicts) |
+| alpha tool | `needs_user({ pack, question?, answered? })` | Pass a pack's question on to you: it moves from `WITH ALPHA` to `NEEDS YOU` in the pane until the pack is answered. `answered: true` takes a parked question away |
+| alpha tool | `check_landed()` | After the merge: is every approved commit on the base branch, and are the tests green there (see [After the merge](#after-the-merge)) |
 | alpha tool | `set_away({ away })` | The user leaves or is back; kept as `away` in `run.json` |
 | pack tool | `ask_alpha({ question })` | Ask the alpha a question |
 | pack tool | `baseline({ command, summary })` | Record the test baseline |
@@ -60,6 +62,8 @@ The alpha's `Bash` and `PowerShell` refuse a `cd` into a worktree: it would move
 
 **Sign-off.** `commit` (full hash from `git rev-parse HEAD`) is required for build packs; research packs omit it. `tests: { command, commit, passed, summary }` is required when the pack has `verify`: same command, the signed commit, `passed` true. `screens` (paths to non-empty files, checked with stat) is required when the pack has `evidence: 'screens'`. A build pack's `done` is also refused when the worktree is on another commit, when `git status` lists anything (loose screenshots, the copied `.claude/settings.local.json` and what lay there before a session joined do not count), when nothing changed since the commit the pack started from (unless `noChange` gives the reason), and while a pup still runs. A pup cannot call `done`. A screenshot older than the last changed file (images, Markdown and tests aside) is only a warning in the message to the alpha. A pack without a known start commit (`/bloodhound-join`, or a hunt from before 0.15) skips the check for changes. `done` is refused once when the alpha wrote a message the pack has not seen; the refusal shows it.
 
+**Conflicts.** After a build pack's sign-off the mod tries its commit against every other build pack that is approved or in review, with `git merge-tree --write-tree` (git 2.38 or newer; older: one line in the log). No worktree or branch changes. The alpha gets `Warning: conflicts with <pack> in <files>` with the sign-off; it holds nothing up. Only text conflicts are seen: two changes that merge cleanly can still break each other.
+
 ## Verdicts
 
 The alpha approves or rejects only with the `verdict` tool, which writes a file the pack reads; a typed "approved" changes nothing.
@@ -67,7 +71,7 @@ The alpha approves or rejects only with the `verdict` tool, which writes a file 
 - A verdict for the whole pack is only accepted after the pack signed off; before that the alpha can only judge the look of a taste stop.
 - On a build pack, a whole verdict needs `commit`, a rejection too: the full hash the pack signed off.
 - An approval also checks the pack's worktree HEAD (read from the `.git` files): if it is not that commit, or cannot be read, it is refused.
-- A pack with `verify` is approved only when the mod itself ran that command in the pack's worktree and it ended with exit code 0. The worktree must be clean before the run and on the same commit after it. The command runs in `bash` with `pipefail` (in `sh` where there is no bash; on Windows in the `bash.exe` of Git for Windows), for at most 10 minutes, one suite at a time. A failure refuses the approval with the last 40 lines, and so does a pack that went on working meanwhile. No permission prompt is shown for this command: the alpha names it to you before the first pack, a deny rule in your settings stops it, and it only runs when the pack file still holds the command and folder the alpha registered. After a handover the new alpha has to name the command once itself. The result is kept in the verdict file as `tests: { by: 'mod', commit, passed, exitCode, seconds, summary }`.
+- A pack with `verify` is approved only when the mod itself ran that command in the pack's worktree and it ended with exit code 0. The worktree must be clean before the run and on the same commit after it. The command runs in `bash` with `pipefail` (in `sh` where there is no bash; on Windows in the `bash.exe` of Git for Windows), for at most 10 minutes, one suite at a time. A failure refuses the approval with the last 40 lines, and so does a pack that went on working meanwhile. No permission prompt is shown for this command: the alpha names it to you before the first pack, a deny rule in your settings stops it, and it only runs when the pack file still holds the command and folder the alpha registered. After a handover the new alpha has to name the command once itself, or `verify: 'none'` for a pack that has none. The result is kept in the verdict file as `tests: { by: 'mod', commit, passed, exitCode, seconds, summary }`.
 - A second `add_pack` for a build pack that is not approved, with another `verify` or `verifyBy`, changes only that.
 - With `verifyBy: 'alpha'` the mod does not run it: the alpha passes `tests: { commit, passed, summary }` from its own run, kept with `by: 'alpha'`. That is the alpha's word, not a check.
 - The approval pins the commit: a later commit needs a new sign-off.
@@ -77,6 +81,10 @@ The alpha approves or rejects only with the `verdict` tool, which writes a file 
 ### Taste stop
 
 For a pack registered with `taste: true`. The pack makes one screen, commits it and calls `checkpoint({ piece: 'taste', evidence, screens })`. From then on the mod refuses its `Edit`, `Write` and `NotebookEdit`, and its `done`, until the alpha passes on your answer: `verdict({ pack, piece: 'taste', approved, by: 'user', notes })`. A no opens the stop again for a new screen; a yes lets it build the rest. The alpha may approve a look itself (`by: 'alpha'`) only while `away` is true; it may send back a broken screen at any time. Both are lines in `log.md`. Two limits: that you really said yes is the alpha's word, and files written through Bash are not stopped.
+
+### After the merge
+
+`start_run` keeps the project folder and its branch as `root` and `base` in `run.json`. `check_landed` looks per approved build pack whether the pinned commit is in `base` (`git merge-base --is-ancestor`). When the project is on `base` without changes to tracked files, it runs each distinct `verify` command once in the project folder; a command this alpha did not register, one with `verifyBy: 'alpha'`, or one that starts with `!` (the proof of a bite hunt, red once the fix is in), is not run. Per pack the answer is `landed, tests green`, `landed, tests red` (with the output), `landed, not tested: <reason>` or `not on <base> (not merged yet, or squashed or rebased)`: after a squash or rebase the work may be there under another commit, so it is never called missing. The pane shows `landed 2 of 3`. `stop_run` only compares commits and puts what was not found on top of its cleanup list. The mod never merges or pushes.
 
 Review pups run only if you agreed at intake. The advice is one final review of everything at the end, and two pups per pack only for risky work.
 
@@ -103,7 +111,7 @@ Review pups run only if you agreed at intake. The advice is one final review of 
 
 ### Silent or waiting
 
-A timer in the mod, not a model, watches every pack. A pack silent for 30 minutes triggers one `howl` to the alpha; any progress restarts the count. A pack that waits more than 15 minutes in review or for an answer (a usage pause does not count) gets you one notification and a line in `log.md`: the alpha itself may hang. When it waits for an answer, the alpha is woken too, to park the question. A pack quiet for 2 minutes is looked up in `claude agents --json`; when its session has `status: waiting` (a permission prompt or another question on its screen), the alpha hears it at once, with the `claude attach` line, instead of after 30 minutes. The alpha is never woken on a schedule.
+A timer in the mod, not a model, watches every pack. A pack silent for 30 minutes triggers one `howl` to the alpha; any progress restarts the count. A pack that waits more than 15 minutes in review or for an answer (a usage pause does not count) gets you one notification and a line in `log.md`: the alpha itself may hang. A question that waits that long moves to `NEEDS YOU` by itself, and the alpha is woken to park it. A pack quiet for 2 minutes is looked up in `claude agents --json`; when its session has `status: waiting` (a permission prompt or another question on its screen), the alpha hears it at once, with the `claude attach` line, instead of after 30 minutes. The alpha is never woken on a schedule.
 
 ### Handover
 
@@ -137,7 +145,7 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 ### Pane and profile
 
-`/bloodhound-status` prints the state of the hunt and opens the pane; unasked, a pane only shows from 144 columns. The pane shows each pack's status, model, cost and pups.
+`/bloodhound-status` prints the state of the hunt and opens the pane; unasked, a pane only shows from 144 columns. The pane shows each pack's status, model, cost and pups. `NEEDS YOU` holds what only you can do: a question the alpha passed on, a look to judge, a stuck or silent pack. Other questions stand under `WITH ALPHA`. Push notifications come only for a question or look for you, a pack that is stuck or at a dialog, a missing usage figure and the end of the hunt.
 
 `/bloodhound:scent [weeks]` (default 8) writes a local profile of how you decide, so the alpha answers as you would. You see it first. It starts no hunt.
 
@@ -155,6 +163,14 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 `/bloodhound:trail <url | path> [flows] [fix]` runs one check pack per flow with `evidence: 'screens'` in Claude in Chrome, with one Chrome user at a time over the whole hunt (flow and retest packs one by one, confirm pups one after another, build packs never). Each pack works in a tab of its own, copies its screenshots (`save_to_disk` JPEGs) to `docs/qa/<topic>/<pack>/` and writes `<flow>.md` plus `<flow>.findings.json` (`where` is `<flow>/step <n>`, `evidence` a screenshot path). With `fix`, confirmed faults of medium and higher become build packs. Each approved fix is retested by a check pack `<flow>-retest-<n>` in the report worktree, against the app the alpha starts from the fix worktree on a free temporary port that is not one of the user's fixed ports (see `skills/trail/SKILL.md`).
 
+### bite, prowl, stalk
+
+`/bloodhound:bite <bug>` holds one known bug. A build pack makes a test that fails because of it (its `verify` is that test turned around with `!`), up to `maxPack` check packs at once each try one suspected cause, and only a proven cause goes to the fix pack, whose `verify` is the new test plus the project's own. Reports go to `docs/bite/<topic>/`. A bug that cannot be made to happen ends the hunt: nothing is repaired on a guess.
+
+`/bloodhound:prowl [folder | subject]` runs three research packs (the user, the project, outside) and keeps at most five chances, each with evidence, size and risk, in `docs/ideas/`. `docs/ideas/ideas.md` remembers what you chose and turned down. It builds nothing and reports no bugs.
+
+`/bloodhound:stalk <company>` runs one research pack with nine fixed fields in `docs/companies/<slug>/<date>.md`. The first time it makes a one-page brief; after that it compares the two dates and reports only the changes. Companies and public pages only: no persons, no login, no contact.
+
 ### dig
 
 `/bloodhound:dig <target> [auto]` reverse engineers with REA (the `reverse-engineer-anything` skill; dig stops if no `mcp__rea__*` tools are present). Phase 1 is one research pack per part, where a source is REA evidence (tool, target, place) or a file; reports and `overview.md` go to `docs/reverse/<topic>/`. Phase 2 rebuilds from the report with build packs and `verify`, never by copying decompiled code. Between the phases the alpha waits for your yes, unless `auto` is the last word. Packs that run heavy engines count toward `maxHeavy` (see `skills/dig/SKILL.md`).
@@ -165,7 +181,11 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 ### report
 
-`/bloodhound:report [run-id | folder] [numbers | apa]` turns results into an A4 PDF: kind `advice` (cover, contents and method, one-page summary, chapters, sources) or `release` (a release check, no cover, no sources). The alpha writes `report.json` next to the results (format: `skills/report/references/input.md`); `scripts/report.mjs` checks it (sums, source numbers, links, dates, a verdict that agrees with the parts and findings, what fits on a page) and prints it with Edge, Chrome or Chromium in a temporary profile. `BLOODHOUND_BROWSER` names another browser; then nothing else is tried. Without a browser, or when it fails, it writes an HTML file to print yourself. It never overwrites a file: it adds a number. Needs Node. `lang` is `en` or `nl`; another language gives its own `labels`. Not tested on a real printer.
+`/bloodhound:report [run-id | folder] [numbers | apa]` turns results into an A4 PDF: kind `advice` (cover, contents and method, one-page summary, chapters, sources) `release` (a release check, no cover, no sources) or `brief` (exactly one page). The alpha writes `report.json` next to the results (format: `skills/report/references/input.md`); `scripts/report.mjs` checks it (sums, source numbers, links, dates, a verdict that agrees with the parts and findings, what fits on a page) and prints it with Edge, Chrome or Chromium in a temporary profile. `BLOODHOUND_BROWSER` names another browser; then nothing else is tried. Without a browser, or when it fails, it writes an HTML file to print yourself. It never overwrites a file: it adds a number. Needs Node. `lang` is `en` or `nl`; another language gives its own `labels`. Not tested on a real printer.
+
+### show
+
+`/bloodhound:show [run-id | folder]` turns results into 2 to 12 slides. The alpha writes `show.json` (format: `skills/show/references/input.md`); `scripts/show.mjs` checks it, measures in the browser whether every text fits, and writes one HTML file with everything inside it and a 16:9 PDF. The base look is that of the report; `theme` takes the accent, dark, paper and text colours, fonts and logo of the project. Text needs a contrast of 4.5:1; an accent that is too bright is used for lines only. Keys: arrows, space, Home, End, `F` for full screen; click or swipe; below 700 pixels it scrolls. Without a browser only the HTML is written, and nobody checked the fit.
 
 ## Check packs and findings
 

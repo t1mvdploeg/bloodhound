@@ -36,7 +36,7 @@ export function summaryLine(packs: PackFile[], a: AlphaFile | null): string {
   const { fiveHour, week } = a?.usage ?? { fiveHour: null, week: null }
   const pct = (v: number | null) => (v === null ? '–' : `${v}%`)
   const usage = fiveHour === null && week === null ? 'usage –' : `5h ${pct(fiveHour)} · week ${pct(week)}`
-  const stuck = packs.filter(p => p.status === 'stuck' || (p.status === 'waiting' && p.question)).length // same as the pane's NEEDS YOU, minus silence
+  const stuck = packs.filter(p => p.status === 'stuck' || p.forUser || (p.status === 'waiting' && p.taste === 'asked')).length // same as the pane's NEEDS YOU, minus silence
   return `${packs.length} ${packs.length === 1 ? 'pack' : 'packs'} · ${stuck} ${stuck === 1 ? 'needs' : 'need'} you · ${usage}`
 }
 

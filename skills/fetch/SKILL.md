@@ -1,6 +1,6 @@
 ---
 name: fetch
-description: "Use when the user types /bloodhound:fetch <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Also use when a `[bloodhound]` message arrives in a session that runs a research hunt."
+description: "Use when the user types /bloodhound:fetch <question>, or wants deep, sourced research on a topic: one pack (worker session) per domain, each with a few search pups, every value backed by a source, reviewed by this session. Not for following one company: use stalk. Not for what a project could do next: use prowl. Also use when a `[bloodhound]` message arrives in a session that runs a research hunt."
 ---
 
 # Fetch

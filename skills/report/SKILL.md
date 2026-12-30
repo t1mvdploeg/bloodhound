@@ -1,6 +1,6 @@
 ---
 name: report
-description: "Use when the user types /bloodhound:report [run-id | folder] [numbers | apa], or wants the results of a hunt, or a folder with results, as a professional A4 PDF to print and send to other people: an advice report or a release check."
+description: "Use when the user types /bloodhound:report [run-id | folder] [numbers | apa], or wants the results of a hunt, or a folder with results, as a professional A4 PDF to print and send to other people: an advice report, a release check or a one-page brief. Not for slides to show while you talk: use show."
 ---
 
 # Report
@@ -14,7 +14,7 @@ You write the content as one JSON file; `scripts/report.mjs` checks it and makes
 - the argument is a folder: the results in it. A run id: the run folder `~/.claude/bloodhound/runs/<run-id>/`; its `log.md` and `pack/*.json` name the reports in the project. No argument: the last hunt of this session, else ask which folder.
 - research: `overview.md`, every `<domain>.md` and `<domain>.sources.json`. Kind `advice`.
 - checks: `overview.md`, every `*.findings.json`, and the run's `log.md`. Kind `release`.
-- anything else: read all of it first. Kind `advice`.
+- anything else: read all of it first. Kind `advice`, or `brief` when the reader wants one page.
 
 In a `sources.json`, `source` is the link, and `date` is the day it was read (`read`), not the day it was published. `notFound` means not known: it is no fact and gets no source. A claim in a report that has no source is left out, or the text says it has none.
 

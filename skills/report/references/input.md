@@ -117,6 +117,31 @@ The release check: one page, more when the findings need it. No cover, no source
 
 `findings` holds the confirmed ones only. A finding holds the release unless it is `low` (or says `"holds": false`). `status`: `green`, `red` or `not checked`. `state` is `ready`, `not ready` or `not fully checked` (the first line of the overview), in these English words for every `lang`; the tool prints the word of the language, and the reason goes in `text`. The tool refuses `ready` with a red or unchecked part or a finding that holds, and a red part or `not ready` without a finding that holds.
 
+## brief
+
+Exactly one A4 page, for someone who reads it just before a meeting. No cover, no contents. More than one page is refused: cut, never shrink.
+
+```json
+{
+  "kind": "brief",
+  "lang": "en",
+  "title": "Harbour Bakery",
+  "by": "A. Writer",
+  "date": "2026-12-14",
+  "intro": "A bakery with two shops that also delivers to offices.{1}",
+  "figures": [{ "value": 2, "caption": "shops" }],
+  "blocks": [
+    { "h": "Where it may pinch" },
+    { "list": ["Orders for offices come in by phone only.{1}"] },
+    { "h": "Ask them" },
+    { "list": ["How many calls does an office order take?"] }
+  ],
+  "sourceList": [{ "title": "Ordering for offices", "publisher": "Harbour Bakery", "kind": "web", "read": "2026-12-13", "link": "harbourbakery.example/offices" }]
+}
+```
+
+`blocks` are those of an advice report, up to 30. `figures`, `by` and `sourceList` are optional; every source is cited.
+
 ## Another language
 
 `"lang"` is `en` or `nl`. For another language set `lang` and give your own words in `"labels"`; the names are those of `LABELS.en` in `scripts/lang.mjs`. Plain text only.

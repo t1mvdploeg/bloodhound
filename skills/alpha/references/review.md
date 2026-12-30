@@ -34,7 +34,7 @@ Once, when every build pack is approved and the user agreed to it.
 ## Lessons
 At the end of the hunt, before the summary to the user and `stop_run`.
 
-1. Read `rejected` in every `verdicts/<name>.json` (the notes of each rejection, also after the approval) and the `user decision` lines in `log.md`.
+1. Read `rejected` in every `verdicts/<name>.json` (the notes of each rejection, also after the approval) and the `user decision` lines in `log.md` and `log-<n>.md`.
 2. Keep only what came back in two or more packs, was passed on to other packs (`alphaMessages` in `pack/<name>.json`), or already stands in the lessons of this project. Another mistake of one pack is no lesson.
 3. Something a linter, a test or a CI step could catch: propose that check to the user instead of a line of text. Do not add it yourself.
 4. Write the rest to `~/.claude/bloodhound/lessons.md`, under a heading with the full path of the project: at most 10 lines, each one instruction for a brief with how often it occurred (`x3`). Merge with what is there, and drop a line that no longer holds. No secrets, customer names or personal data, and never copy this file into a repo.

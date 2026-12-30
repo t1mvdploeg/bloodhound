@@ -1,6 +1,6 @@
 ---
 name: nose
-description: "Use when the user types /bloodhound:nose [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Also use when a `[bloodhound]` message arrives in a session that runs an audit hunt."
+description: "Use when the user types /bloodhound:nose [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Not for new ideas or what is missing: use prowl. Not for one known bug: use bite. Also use when a `[bloodhound]` message arrives in a session that runs an audit hunt."
 ---
 
 # Nose

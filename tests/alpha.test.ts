@@ -59,7 +59,7 @@ test('tick: five_hour 96 pauses once', async () => {
   await tick(s.$)
   await tick(s.$)
   expect(s.alpha().paused).toEqual({ until: '2026-11-27T13:00:00Z', reason: 'usage at 96% (5-hour)', by: 'five' })
-  expect(s.submits).toEqual(['[bloodhound] usage at 96% (5-hour): hunt paused until 2026-11-27T13:00:00Z. Ping the user once.'])
+  expect(s.submits).toEqual(['[bloodhound] usage at 96% (5-hour): hunt paused until 2026-11-27T13:00:00Z. The pane shows it: send no push notification.'])
 })
 
 test('tick: empty rateLimits never pauses', async () => {
@@ -76,7 +76,7 @@ test('tick: resume 2 min after resetsAt messages each working or paused pack onc
   await tick(s.$)
   expect(s.sent.map((m) => m.to.sessionId).sort()).toEqual(['sa', 'sb']) // d has no sessionId: skipped
   expect(s.alpha().paused).toBe(null)
-  expect(s.submits).toEqual(['[bloodhound] hunt resumed. Ping the user once.'])
+  expect(s.submits).toEqual(['[bloodhound] hunt resumed. The pane shows it: send no push notification.'])
 })
 
 test('tick: no resume before until + 2 min while usage is still high', async () => {
@@ -340,7 +340,7 @@ test('add_pack: a build pack cwd with a quote, $, backtick, control character or
 
 test('verdict: writes the file, sets status, pin and notes, wakes the pack', async () => {
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', cwd: '/w/a' } }, files: { '/w/a/.git/HEAD': SHA } })
-  const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good', commit: SHA })
+  const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good', commit: SHA, verify: 'none' })
   expect(r.result).toContain('a')
   const v = JSON.parse(s.files[`${DIR}/verdicts/a.json`] as string)
   expect(v).toMatchObject({ pack: 'a', approved: true, notes: 'good', commit: SHA, piece: null, round: 1 })
@@ -517,7 +517,7 @@ test('tick: no howls while the run is paused, or in the tick that resumes it', a
   expect(paused.submits).toEqual([])
   const resumed = setup({ alpha: { paused: { until: '2026-11-27T11:00:00Z', reason: 'x' } }, packs: silent, now: Date.parse('2026-11-27T12:00:00Z') })
   await tick(resumed.$)
-  expect(resumed.submits).toEqual(['[bloodhound] hunt resumed. Ping the user once.'])
+  expect(resumed.submits).toEqual(['[bloodhound] hunt resumed. The pane shows it: send no push notification.'])
   await tick(resumed.$) // the packs got their wake; a pack that stays silent howls from the next tick on
   expect(resumed.submits.length).toBe(2)
 })
@@ -542,7 +542,7 @@ test('verdict: a build approval needs the full signed commit; another or a short
   expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA.slice(0, 7) })).deny).toBe('bloodhound: give the full commit hash (git rev-parse HEAD).')
   expect(s.files[`${DIR}/verdicts/a.json`]).toBeUndefined()
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string).status).toBe('review')
-  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA.toUpperCase() })).deny).toBeUndefined() // case-insensitive
+  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA.toUpperCase(), verify: 'none' })).deny).toBeUndefined() // case-insensitive
   expect(JSON.parse(s.files[`${DIR}/pack/a.json`] as string)).toMatchObject({ status: 'approved', pinned: SHA.toUpperCase() })
   // a rejection never needs the commit
   const rej = setup({ packs: { a: { sessionId: 'sa', status: 'review', signedCommit: SHA } } })
@@ -554,7 +554,7 @@ test('verdict: a whole build approval needs the worktree HEAD to be the approved
 ` })
   const pack = { a: { sessionId: 'sa', status: 'review', signedCommit: SHA, cwd: WT('a') } }
   const ok = setup({ packs: pack, files: head() })
-  expect((await onVerdict(ok.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBeUndefined()
+  expect((await onVerdict(ok.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })).deny).toBeUndefined()
   const moved = setup({ packs: pack, files: head(`${OTHER}
 `) })
   expect((await onVerdict(moved.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).deny).toBe(`bloodhound: a's worktree HEAD is ${OTHER}, not ${SHA}. Review the current head or ask for a new sign-off.`)
@@ -612,8 +612,8 @@ test('alphaStart: the alpha tools sit behind ToolSearch, except in the alpha its
     await alphaStart($)
     return specs
   }
-  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, set_away: true, verdict: true, handover_alpha: true })
-  expect(Object.values(await run(true))).toEqual([false, false, false, false, false, false, false, false, false])
+  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, set_away: true, needs_user: true, check_landed: true, verdict: true, handover_alpha: true })
+  expect(new Set(Object.values(await run(true)))).toEqual(new Set([false]))
 })
 
 test('session.start: next runs even when the setup throws', async () => {
@@ -624,12 +624,12 @@ test('session.start: next runs even when the setup throws', async () => {
 })
 
 test('verdict and add_pack: an old alpha (alpha.json names another session) is refused', async () => {
-  const s = setup({ alpha: { sessionName: 'sess-other' }, packs: { p1: { status: 'review', kind: 'research' } } })
+  const s = setup({ alpha: { sessionName: 'sess-other' }, packs: { p1: { status: 'review', kind: 'research', cwd: '/p' } } })
   const gone = { deny: 'bloodhound: another session is the alpha now.' }
   expect(await onVerdict(s.$, { pack: 'p1', approved: true, notes: 'ok' })).toEqual(gone)
   expect(await onAddPack(s.$, { name: 'p2', kind: 'research' })).toEqual(gone)
   expect(JSON.parse(s.files[`${DIR}/pack/p1.json`] as string).status).toBe('review')
-  const me = setup({ packs: { p1: { status: 'review', kind: 'research' } } })
+  const me = setup({ packs: { p1: { status: 'review', kind: 'research', cwd: '/p' } } })
   expect((await onVerdict(me.$, { pack: 'p1', approved: true, notes: 'ok' })).deny).toBeUndefined()
 })
 
@@ -1079,7 +1079,7 @@ test('verdict: an approval stops the pack session; a failed stop is left to the 
     const s = setup({ packs: { a: { sessionId: ID, status: 'review', cwd: '/w/a' } }, files: { '/w/a/.git/HEAD': SHA } })
     const runs: string[][] = []
     Object.assign(s.$, { process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode, stdout: '', stderr: '' } } } })
-    const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good', commit: SHA })
+    const r = await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good', commit: SHA, verify: 'none' })
     expect(runs[0]).toEqual(['claude', 'stop', 'abcdef12'])
     expect(r.result).toContain(exitCode === 0 ? 'Its session abcdef12 is stopped' : 'else run claude stop abcdef12')
   }
@@ -1111,7 +1111,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
     env: { get: async (n: string) => ({ USERPROFILE: '/h', OS: 'Windows_NT' } as Record<string, string>)[n] },
     process: { run: async (argv: string[]) => { runs.push(argv); return { exitCode: 0, stdout: argv[0] === 'powershell' ? 'stopped 4242 node\r\n' : '', stderr: '' } } },
   })
-  const r = await onVerdict(v.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })
+  const r = await onVerdict(v.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })
   const ps = runs.find((x) => x[0] === 'powershell')!
   expect(ps.at(-1)).toContain('-LocalPort 5391 ')
   expect(ps.at(-1)).toContain(`FromUnixTimeMilliseconds(${NOW})`)
@@ -1126,7 +1126,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
     if (argv[0] === 'ps') return { exitCode: 0, stdout: argv[4] === '4242' ? '   05:00\n' : '1-02:00:00\n', stderr: '' }
     return { exitCode: 0, stdout: '', stderr: '' }
   } } })
-  const mr = (await onVerdict(m.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result
+  const mr = (await onVerdict(m.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })).result
   expect(mr).toContain('port 5391: stopped 4242 node, kept 77 python3.1 (older than the pack); port 5392: kept 9 postgres (not a dev server); port 5393: free.')
   expect(ux.filter((x) => x[0] === 'kill')).toEqual([['kill', '-TERM', '4242']])
   expect(ux.find((x) => x[0] === 'lsof')).toEqual(['lsof', '-w', '-nP', '-iTCP:5391', '-sTCP:LISTEN', '-Fpc'])
@@ -1134,7 +1134,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
   for (const answer of [() => { throw new Error('ENOENT') }, () => ({ exitCode: 124, stdout: '', stderr: '' })]) {
     const f = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391] } }, files: { '/w/a/.git/HEAD': SHA } })
     Object.assign(f.$, { process: { run: async (argv: string[]) => (argv[0] === 'lsof' ? answer() : { exitCode: 0, stdout: '', stderr: '' }) } })
-    expect((await onVerdict(f.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('port 5391: could not check; stop its dev server yourself')
+    expect((await onVerdict(f.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })).result).toContain('port 5391: could not check; stop its dev server yourself')
   }
   // a framework Python is `Python`; a process gone before ps, and a failing kill, are named
   const g = setup({ packs: { a: { sessionId: 'abcdef12-0', status: 'review', cwd: '/w/a', ports: [5391], registeredAt: new Date(NOW - 600_000).toISOString() } }, files: { '/w/a/.git/HEAD': SHA } })
@@ -1143,7 +1143,7 @@ test('add_pack: ports are whole numbers from 1024 to 65535; an approval stops on
     if (argv[0] === 'ps') return argv[4] === '2' ? { exitCode: 1, stdout: '', stderr: '' } : { exitCode: 0, stdout: '01:00\n', stderr: '' }
     return { exitCode: argv[0] === 'kill' ? 1 : 0, stdout: '', stderr: '' }
   } } })
-  expect((await onVerdict(g.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('port 5391: kept 1 Python (kill failed), gone 2.')
+  expect((await onVerdict(g.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })).result).toContain('port 5391: kept 1 Python (kill failed), gone 2.')
 })
 
 test('add_pack: a port given to another open pack is refused; an approved pack frees it', async () => {
@@ -1365,7 +1365,7 @@ test('tick: a quiet pack at a permission prompt is told once per silence; an idl
 })
 
 test('onVerdict: the notes of every rejection survive the approval', async () => {
-  const s = setup({ packs: { a: { kind: 'research', status: 'review' } } })
+  const s = setup({ packs: { a: { kind: 'research', cwd: '/p', status: 'review' } } })
   await onVerdict(s.$, { pack: 'a', approved: false, notes: 'first' })
   s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...JSON.parse(s.files[`${DIR}/pack/a.json`]!), status: 'review' })
   await onVerdict(s.$, { pack: 'a', approved: true, notes: 'good' })
@@ -1425,7 +1425,7 @@ test('verdict: files the red tests wrote are named; what lay there before a join
 
 test('verdict: an approval without tests says so', async () => {
   const s = setup({ packs: { a: { sessionId: 'sa', status: 'review', cwd: '/w/a' } }, files: { '/w/a/.git/HEAD': SHA } })
-  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA })).result).toContain('It had no tests')
+  expect((await onVerdict(s.$, { pack: 'a', approved: true, notes: 'ok', commit: SHA, verify: 'none' })).result).toContain('It had no tests')
 })
 
 test('add_pack: two at once are both remembered', async () => {
