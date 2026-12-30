@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.18.0-FA5252" alt="version 0.18.0">
+  <img src="https://img.shields.io/badge/version-0.18.1-FA5252" alt="version 0.18.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -40,164 +40,151 @@ Then, from a fresh session in your project:
 
 ## Commands
 
-Find the sentence you would say yourself.
+**Something has to be made? Use `alpha`.** Code, a site, or a document that needs research first: it splits the job, has it done and checks it. When in doubt, this is the one.
 
-### Make something
+**The other commands do one thing, in a fixed way that `alpha` does not follow by itself:**
 
-<table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/alpha-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/alpha-dark.png">
-        <img src="assets/commands/alpha-light.png" alt="The hound lifts its head and howls; two smaller hounds come trotting in" width="100%">
-      </picture>
-    </td>
-    <td width="50%">
-      <code>/bloodhound:alpha &lt;goal&gt;</code>
-      <br><b>“Build this for me.”</b><br>Splits the work over several sessions, checks every part and comes back with one summary. <code>alpha again</code> corrects a finished hunt, <code>alpha resume</code> picks one up.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/bite-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/bite-dark.png">
-        <img src="assets/commands/bite-light.png" alt="The hound grabs a fleeing bug and shakes it until it falls apart" width="100%">
-      </picture>
-      <br><code>/bloodhound:bite &lt;bug&gt;</code>
-      <br><b>“This bug keeps coming back.”</b><br>One bug you know. Proves the cause with a failing test first, then repairs it.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/litter-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/litter-dark.png">
-        <img src="assets/commands/litter-light.png" alt="Three different pups hop in front of the hound; one is chosen" width="100%">
-      </picture>
-      <br><code>/bloodhound:litter &lt;goal&gt;</code>
-      <br><b>“Let me choose from a few designs.”</b><br>Makes several versions side by side. You pick one.
-    </td>
-  </tr>
-</table>
+| Your situation | Use |
+| --- | --- |
+| You only want an answer or ideas, nothing made | `fetch`, `stalk`, `prowl`, `dig` or `unleash` |
+| You do not know yet how it should look | `litter`, then `alpha` |
+| A bug came back after it was “fixed” | `bite` |
+| You want to check what is already there, whoever made it | `sniff` |
+| Someone else has to see the result | `report` or `show` |
+
+A new feature from start to end: `prowl` for the idea, `litter` for the look, `alpha` to build it, `sniff` before it ships, `show` to present it. Skip what you do not need.
+
+### The normal way
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/alpha-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/alpha-dark.png">
+  <img src="assets/commands/alpha-light.png" alt="The hound lifts its head and howls; two smaller hounds come trotting in" align="right" width="400">
+</picture>
+<code>/bloodhound:alpha &lt;goal&gt;</code><br><b>“Make this for me.”</b><br>Splits the work over several sessions, checks every part and comes back with one summary. <code>alpha again</code> corrects a finished hunt, <code>alpha resume</code> picks one up.
+</p>
+<br clear="right">
+
+### Fix or choose something
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/bite-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/bite-dark.png">
+  <img src="assets/commands/bite-light.png" alt="The hound grabs a fleeing bug and shakes it until it falls apart" align="right" width="400">
+</picture>
+<code>/bloodhound:bite &lt;bug&gt;</code><br><b>“This bug keeps coming back.”</b><br>One bug you know. Proves the cause with a failing test first, then repairs it.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/litter-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/litter-dark.png">
+  <img src="assets/commands/litter-light.png" alt="Three different pups hop in front of the hound; one is chosen" align="right" width="400">
+</picture>
+<code>/bloodhound:litter &lt;goal&gt;</code><br><b>“Let me choose from a few designs.”</b><br>Makes several versions side by side. You pick one.
+</p>
+<br clear="right">
 
 ### Check something
 
-<table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/sniff-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/sniff-dark.png">
-        <img src="assets/commands/sniff-light.png" alt="The hound sniffs a parcel, a tick appears and the parcel leaves" width="100%">
-      </picture>
-    </td>
-    <td width="50%">
-      <code>/bloodhound:sniff</code>
-      <br><b>“Can this ship?”</b><br>Reads the code, uses the app like a visitor and runs your tests. One list of bugs, with <i>ready</i> or <i>not ready</i> on top.<br><br>Only one part of that:<br><code>sniff code [all | pr &lt;nr&gt;]</code> reads the code<br><code>sniff app &lt;url&gt;</code> clicks through the app, with screenshots<br><br>Add <code>fix</code> and it repairs what it finds, from medium severity up, and checks again.
-    </td>
-  </tr>
-</table>
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/sniff-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/sniff-dark.png">
+  <img src="assets/commands/sniff-light.png" alt="The hound sniffs a parcel, a tick appears and the parcel leaves" align="right" width="400">
+</picture>
+<code>/bloodhound:sniff</code><br><b>“Can this ship?”</b><br>Reads the code, uses the app like a visitor and runs your tests. One list of bugs, with <i>ready</i> or <i>not ready</i> on top.<br><br>Only one part of that:<br><code>sniff code [all | pr &lt;nr&gt;]</code> reads the code<br><code>sniff app &lt;url&gt;</code> clicks through the app, with screenshots<br><br>Add <code>fix</code> and it repairs what it finds, from medium severity up, and checks again.
+</p>
+<br clear="right">
 
 ### Find something out
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/fetch-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/fetch-dark.png">
-        <img src="assets/commands/fetch-light.png" alt="The hound runs off and brings back a sheet with a source mark" width="100%">
-      </picture>
-      <br><code>/bloodhound:fetch &lt;question&gt;</code>
-      <br><b>“What is the answer to this?”</b><br>One question, one round of research. Every value has its source.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/stalk-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/stalk-dark.png">
-        <img src="assets/commands/stalk-light.png" alt="The hound creeps after a hare and freezes each time it looks round" width="100%">
-      </picture>
-      <br><code>/bloodhound:stalk &lt;company&gt;</code>
-      <br><b>“Who is this company?”</b><br>One page before you meet them. Run it again later and you get only what changed. Public business information, never a person.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/prowl-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/prowl-dark.png">
-        <img src="assets/commands/prowl-light.png" alt="The hound sneaks through grass made of brackets and pricks up an ear at a glint" width="100%">
-      </picture>
-      <br><code>/bloodhound:prowl [folder]</code>
-      <br><b>“What is my project still missing?”</b><br>At most five ideas for your own project, each with evidence.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/dig-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/dig-dark.png">
-        <img src="assets/commands/dig-light.png" alt="The hound digs in a ground of zeros and ones until a bone lies bare" width="100%">
-      </picture>
-      <br><code>/bloodhound:dig &lt;target&gt;</code>
-      <br><b>“How does this app work inside?”</b><br>Takes somebody else’s app, binary or site apart, and can rebuild it. Needs REA.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/unleash-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/unleash-dark.png">
-        <img src="assets/commands/unleash-light.png" alt="The hound pulls at its chain until a red link snaps, and it is off" width="100%">
-      </picture>
-    </td>
-    <td width="50%">
-      <code>/bloodhound:unleash &lt;subject&gt;</code>
-      <br><b>“Tell me everything about this.”</b><br>A whole file on one subject. Goes round after round, using the other commands, until nothing new turns up. Takes hours or days, asks every 8 hours whether to go on, and is by far the most expensive command.
-    </td>
-  </tr>
-</table>
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/fetch-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/fetch-dark.png">
+  <img src="assets/commands/fetch-light.png" alt="The hound runs off and brings back a sheet with a source mark" align="right" width="400">
+</picture>
+<code>/bloodhound:fetch &lt;question&gt;</code><br><b>“What is the answer to this?”</b><br>One question, one round of research. Every value has its source.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/stalk-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/stalk-dark.png">
+  <img src="assets/commands/stalk-light.png" alt="The hound creeps after a hare and freezes each time it looks round" align="right" width="400">
+</picture>
+<code>/bloodhound:stalk &lt;company&gt;</code><br><b>“Who is this company?”</b><br>One page before you meet them. Run it again later and you get only what changed. Public business information, never a person.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/prowl-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/prowl-dark.png">
+  <img src="assets/commands/prowl-light.png" alt="The hound sneaks through grass made of brackets and pricks up an ear at a glint" align="right" width="400">
+</picture>
+<code>/bloodhound:prowl [folder]</code><br><b>“What is my project still missing?”</b><br>At most five ideas for your own project, each with evidence.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/dig-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/dig-dark.png">
+  <img src="assets/commands/dig-light.png" alt="The hound digs in a ground of zeros and ones until a bone lies bare" align="right" width="400">
+</picture>
+<code>/bloodhound:dig &lt;target&gt;</code><br><b>“How does this app work inside?”</b><br>Takes somebody else’s app, binary or site apart, and can rebuild it. Needs REA.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/unleash-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/unleash-dark.png">
+  <img src="assets/commands/unleash-light.png" alt="The hound pulls at its chain until a red link snaps, and it is off" align="right" width="400">
+</picture>
+<code>/bloodhound:unleash &lt;subject&gt;</code><br><b>“Tell me everything about this.”</b><br>A whole file on one subject. Goes round after round, using the other commands, until nothing new turns up. Takes hours or days, asks every 8 hours whether to go on, and is by far the most expensive command.
+</p>
+<br clear="right">
 
 ### Pass it on
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/report-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/report-dark.png">
-        <img src="assets/commands/report-light.png" alt="A sheet fills with text and a chart; the hound signs it with a red paw print" width="100%">
-      </picture>
-      <br><code>/bloodhound:report [run-id | folder]</code>
-      <br><b>“I have to send this to someone.”</b><br>An A4 PDF they can read without you.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/show-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/show-dark.png">
-        <img src="assets/commands/show-light.png" alt="Curtains open on the hound on a podium next to a slide with a growing chart" width="100%">
-      </picture>
-      <br><code>/bloodhound:show [run-id | folder]</code>
-      <br><b>“I have to present this.”</b><br>Slides to talk over, in the look of your project.
-    </td>
-  </tr>
-</table>
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/report-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/report-dark.png">
+  <img src="assets/commands/report-light.png" alt="A sheet fills with text and a chart; the hound signs it with a red paw print" align="right" width="400">
+</picture>
+<code>/bloodhound:report [run-id | folder]</code><br><b>“I have to send this to someone.”</b><br>An A4 PDF they can read without you.
+</p>
+<br clear="right">
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/show-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/show-dark.png">
+  <img src="assets/commands/show-light.png" alt="Curtains open on the hound on a podium next to a slide with a growing chart" align="right" width="400">
+</picture>
+<code>/bloodhound:show [run-id | folder]</code><br><b>“I have to present this.”</b><br>Slides to talk over, in the look of your project.
+</p>
+<br clear="right">
 
 ### Set it up
 
-<table>
-  <tr>
-    <td width="50%">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/kennel-still.png">
-        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/kennel-dark.png">
-        <img src="assets/commands/kennel-light.png" alt="Pups look out of a dog house while the tally above it changes" width="100%">
-      </picture>
-    </td>
-    <td width="50%">
-      <code>/bloodhound:kennel</code>
-      <br><b>“Let it work the way I want.”</b><br>How many sessions run at once, and on which models.<br><br><code>kennel profile</code> learns from your earlier sessions how you decide, so the alpha answers as you would. The profile stays on your computer.
-    </td>
-  </tr>
-</table>
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/kennel-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/commands/kennel-dark.png">
+  <img src="assets/commands/kennel-light.png" alt="Pups look out of a dog house while the tally above it changes" align="right" width="400">
+</picture>
+<code>/bloodhound:kennel</code><br><b>“Let it work the way I want.”</b><br>How many sessions run at once, and on which models.<br><br><code>kennel profile</code> learns from your earlier sessions how you decide, so the alpha answers as you would. The profile stays on your computer.
+</p>
+<br clear="right">
 
 `report`, `show` and `kennel` start no hunt. All options: [docs/reference.md](docs/reference.md#skills).
 
