@@ -1,6 +1,6 @@
 ---
 name: prowl
-description: "Use when the user types /bloodhound:prowl [folder | subject], or asks what else a project could do, what is missing, or for ideas and next steps with evidence instead of a brainstorm. Three packs look through the eyes of the user, the project and the outside; at most five chances come out. Not for faults in code: use nose. Not for answering one question: use fetch. Also use when a `[bloodhound]` message arrives in a session that runs a prowl hunt."
+description: "Use when the user types /bloodhound:prowl [folder | subject], or asks what else a project could do, what is missing, or for ideas and next steps with evidence instead of a brainstorm. Three packs look through the eyes of the user, the project and the outside; at most five chances come out. Not for faults in code: use sniff. Not for answering one question: use fetch. Also use when a `[bloodhound]` message arrives in a session that runs a prowl hunt."
 ---
 
 # Prowl
@@ -44,6 +44,6 @@ You judge, not the packs. Put the chances side by side, merge doubles (found by 
 
 ## Finish
 
-Write `docs/ideas/<date>/overview.md`: per chance a name, what it is in two sentences, for whom, the evidence with its place, size, risk, and a sketch in text of what someone would see or do. Say which one you would take first and why. At the end one line per chance that fell off with the reason, and the bugs seen in passing (for `/bloodhound:nose`).
+Write `docs/ideas/<date>/overview.md`: per chance a name, what it is in two sentences, for whom, the evidence with its place, size, risk, and a sketch in text of what someone would see or do. Say which one you would take first and why. At the end one line per chance that fell off with the reason, and the bugs seen in passing (for `/bloodhound:sniff code`).
 
 Show the user the list and ask with `AskUserQuestion` which ones they want (over Remote Control as numbered text). Then write to `docs/ideas/ideas.md`, one line per idea: date, name, chosen or turned down or open, and the reason in the user's words. The user is away: every idea is `open`, without a reason. Nothing is built here: a chosen idea is `/bloodhound:alpha`, or `/bloodhound:litter` when the look comes first. Then follow Finish in the alpha skill, without the parts for build packs (final review, merge, `check_landed`).

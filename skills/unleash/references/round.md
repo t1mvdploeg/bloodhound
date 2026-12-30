@@ -13,16 +13,16 @@ Read the brief of that skill before you write yours; the pack kind and the gates
 | can be answered from sources | `fetch` (`../fetch/references/research-brief.md`) | research |
 | is about one company | `stalk`: its fields and its limits | research |
 | how an existing app, site or package is made | `dig` (`../dig/references/dig-brief.md`) | research |
-| whether code is any good: somebody's open source, or a try-out | `nose` (`../nose/references/check-brief.md`) | check |
-| how something works for its user | `trail` (`../trail/references/qa-brief.md`) | check |
+| whether code is any good: somebody's open source, or a try-out | `sniff code` (`../sniff/references/check-brief.md`) | check |
+| how something works for its user | `sniff app` (`../sniff/references/qa-brief.md`) | check |
 | a claim that can be measured or rebuilt | `alpha`: a try-out, see below | build |
 | what a public page of somebody else really does | a try-out that looks: an empty browser profile of its own, no login | build |
 | a try-out fails and nobody knows why | `bite`: proof, then causes | build, check |
 | what something could look like | `litter`: variants as a try-out | build |
-| the report wants to say that a try-out really works | `sniff` on that try-out | check |
+| the report wants to say that a try-out really works | a whole `sniff` on that try-out | check |
 | what this means for the user's own projects | `prowl`, once, as the last pack before you deliver | research |
 
-A check pack works in the report worktree, on another commit than a try-out. Give it the scope `<start commit>..<signed hash>` of the try-out and let it read with `git show <signed hash>:lab/<name>/<file>`; for `trail` and `sniff`, start the try-out from its own worktree and give the address. Somebody else's code: clone it to a temp folder yourself and give the full path, read only, nothing installed or run.
+A check pack works in the report worktree, on another commit than a try-out. Give it the scope `<start commit>..<signed hash>` of the try-out and let it read with `git show <signed hash>:lab/<name>/<file>`; for `sniff app` and a whole `sniff`, start the try-out from its own worktree and give the address. Somebody else's code: clone it to a temp folder yourself and give the full path, read only, nothing installed or run.
 
 Every skill is considered in every round; none is run to tick it off. What was not used goes in `skills.md` with the reason.
 

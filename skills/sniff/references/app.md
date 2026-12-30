@@ -1,15 +1,6 @@
----
-name: trail
-description: "Use when the user types /bloodhound:trail <url | path> [flows] [fix], or wants a site or app tested as a user by several sessions, one flow each, in Claude in Chrome with screenshots, every fault confirmed by a second look, and optionally fixed and retested until the flow is green. Not for one known bug that needs its cause found: use bite. Also use when a `[bloodhound]` message arrives in a session that runs a qa hunt."
----
+# The app part
 
-# Trail
-
-Paths like `references/<name>.md` are relative to this skill's folder.
-
-If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
-
-You are the alpha of a qa hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to qa. A qa pack is a `check` pack with `evidence: 'screens'`: the mod refuses `done` while its findings file has gaps, while a finding's evidence is not a screenshot that exists, while fewer pups were started than there are findings, when a clean flow passes no screenshots, or when the HEAD of its folder moved during the check. You review substance, not paperwork.
+Used by `/bloodhound:sniff app` on its own, and by a whole sniff for its user flows. A flow pack is a `check` pack with `evidence: 'screens'`: the mod refuses `done` while its findings file has gaps, while a finding's evidence is not a screenshot that exists, while fewer pups were started than there are findings, when a clean flow passes no screenshots, or when the HEAD of its folder moved during the check. You review substance, not paperwork.
 
 ## Scope
 
@@ -17,7 +8,7 @@ You are the alpha of a qa hunt. The hunt mechanics are those of the `bloodhound:
 - `<path>`: a project folder whose app you start yourself (see Which commit ran). If a server of this project already runs on its fixed port (the user's port list; their CLAUDE.md says where), ask whether to test that one instead; its commit is not verified. Never stop a server you did not start.
 - Which commit ran: the HEAD check covers the report worktree, not the app. For an app you start yourself, install and build what it needs in the report worktree and start it there, on a free temporary port that is not in the user's port list. Stop that server before the cleanup. If that is not possible (it needs untracked files, or the user wants the server that is already running), and always for a `<url>` you did not start, the report and `overview.md` say `commit not verified`. Only a server started in the report worktree counts as verified.
 - `[flows]`: the flows to test, for example `signup checkout`. Without them, propose the flows in the intake.
-- `fix` as the last word: after the qa, build fixes and retest them (see Fix and retest).
+- `fix` as the last word: after the check, build fixes and retest them (see Fix and retest).
 
 Claude in Chrome must be connected: packs and their pups click in the user's Chrome, each in a tab of its own.
 
@@ -74,4 +65,4 @@ At finish, and when you stop or escalate early, tell the user in one line that a
 
 ## Handover
 
-As in the nose skill: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it in its registered `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.
+As in the code part: the old alpha ends its turn and answers nothing more about the hunt; a pack at its context limit calls `handover`, and you restart it in its registered `cwd` with a brief whose first line is again the marker, followed by: read the handover file and continue; do not redo finished steps. The old pack closes its tabs before handing over; a tab it left open belongs to the old session, and the new one cannot close it.

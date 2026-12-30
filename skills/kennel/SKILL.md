@@ -1,9 +1,11 @@
 ---
 name: kennel
-description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | models build sonnet | reset], or wants to see or set how many packs and pups bloodhound runs at once, which models it uses, or other bloodhound limits. Starts no hunt."
+description: "Use when the user types /bloodhound:kennel [maxPack 6 maxPups 8 | models build sonnet | profile [weeks] | reset], or wants to set bloodhound up: how many packs and pups run at once, which models it uses, other limits, or a profile of how they decide, so the alpha can answer pack questions the way they would. Starts no hunt."
 ---
 
-# Kennel: the caps and models for new hunts
+# Kennel: how bloodhound is set up
+
+`profile [weeks]`, or a question for a profile of how the user decides: follow `references/profile.md` and skip the rest of this file. Everything else is about the caps and models for new hunts.
 
 Goal: show or change `~/.claude/bloodhound/kennel.json`, the caps and models every new hunt starts with. The mod reads it once in `start_run`, checks it, and keeps the result in the hunt.
 
@@ -33,7 +35,7 @@ Counts (`maxPack`, `maxPups`, `maxHeavy`, `maxBlocks`, `maxTotalBlocks`, `maxRej
 
 ## No arguments
 
-Read the file (missing is fine) and show a short table: key, default, kennel value, effective value (the models too).
+Read the file (missing is fine) and show a short table: key, default, kennel value, effective value (the models too). Below it one line: the date of `~/.claude/bloodhound/profile.md`, or that there is no profile yet (`/bloodhound:kennel profile`).
 
 ## With arguments or plain words
 
@@ -44,7 +46,7 @@ Read the file (missing is fine) and show a short table: key, default, kennel val
 
 ## reset
 
-Ask for confirmation, then delete the file.
+Ask for confirmation, then delete `kennel.json`. The profile stays.
 
 ## Always say
 

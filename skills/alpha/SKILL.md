@@ -11,7 +11,7 @@ You are the alpha: the one session that directs the "packs" (worker sessions), a
 
 Run folder: `~/.claude/bloodhound/runs/<run-id>/` with `run.json`, `alpha.json`, `log.md`, `log-<n>.md` (older log lines after a split; the highest n is the newest), `pack/`, `briefs/`, `verdicts/`, `handover.md`, `handover-<time>.md` (a used handover), `report.md`. Leave each `<file>.json.tmp`: the mod's backup. A pack's transcript is at `~/.claude/projects/*/<sessionId>.jsonl` (sessionId from `pack/<name>.json`). One hunt at a time: `~/.claude/bloodhound/current` points to it. Keep state in `run.json` and `log.md` (the mod logs registrations, sign-offs and verdicts; add only your own decisions) so a fresh alpha can continue.
 
-If `~/.claude/bloodhound/profile.md` exists (made with `/bloodhound:scent`), read it at hunt start and answer pack questions the way that profile says the user would. If `~/.claude/bloodhound/lessons.md` has a heading for this project, put its lines that fit in every brief.
+If `~/.claude/bloodhound/profile.md` exists (made with `/bloodhound:kennel profile`), read it at hunt start and answer pack questions the way that profile says the user would. If `~/.claude/bloodhound/lessons.md` has a heading for this project, put its lines that fit in every brief.
 
 Read the code before answering about limits or behaviour, not from memory.
 
@@ -25,7 +25,7 @@ If `start_run` and the other run tools are not in your tool list, load them with
    - what must come out: one result or several, in what medium (image, HTML page, working screen, PDF, document), where it is read or used, whether there is an earlier example it should be like, and when it is good enough;
    - what is out of scope, confidential or off limits;
    - only when something visible is made: does it get a new look, and does the user want to see one screen before a pack builds the rest (the taste stop, `references/taste-stop.md`)? Recommended for a new design, not for a change inside an existing style;
-   - what the skill that runs the hunt asks itself (fetch, dig, nose, trail, sniff and litter each have a list).
+   - what the skill that runs the hunt asks itself (fetch, dig, sniff and litter each have a list).
    Round 2, the run:
    - the weight: packs x pups and the model per role (plan, build, review, confirm). Recommended: the build model builds, the review model reviews, confirms and finds, the search model searches and cleans up. The names come from the `Models:` line of `start_run`/`resume_run` (set with `/bloodhound:kennel`); before `start_run`, from `models` in `kennel.json`, else `sonnet`, `opus`, `haiku`, which Claude Code resolves to the latest version. `start_pack` starts a build or research pack on the build model and a check pack on the review model; pass `add_pack({ model })` only for another one. A pack cannot read them: name the model for its pups in every brief;
    - which review pups may run. Recommended: one review at the end, by one pup on the review model, of everything approved; two per pack only for risky work (costs far more tokens);
@@ -50,7 +50,7 @@ After a `cd` into a worktree you can start no more packs; the mod refuses it. Us
 
 ## Report worktree
 
-Research and check packs (the fetch, dig, nose, trail and sniff skills) share one worktree per hunt, `<report worktree>` = `<project root>/.claude/worktrees/reports-<run-id>`. It is the `cwd` you register for each of them and the `<cwd>` of their start command, also for retests and after a handover.
+Research and check packs (the fetch, dig and sniff skills) share one worktree per hunt, `<report worktree>` = `<project root>/.claude/worktrees/reports-<run-id>`. It is the `cwd` you register for each of them and the `<cwd>` of their start command, also for retests and after a handover.
 Read `references/report-worktree.md` before you register the first research or check pack, when a pack says HEAD moved, and when the packs of a phase are all approved.
 
 ## Loop

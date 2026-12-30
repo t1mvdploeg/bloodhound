@@ -153,7 +153,7 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 `/bloodhound-status` prints the state of the hunt and opens the pane; unasked, a pane only shows from 144 columns. The pane shows each pack's status, model, cost and pups. `NEEDS YOU` holds what only you can do: a question the alpha passed on, a look to judge, a stuck or silent pack. Other questions stand under `WITH ALPHA`. Push notifications come only for a question or look for you, a pack that is stuck or at a dialog, a missing usage figure and the end of the hunt.
 
-`/bloodhound:scent [weeks]` (default 8) writes a local profile of how you decide, so the alpha answers as you would. You see it first. It starts no hunt.
+`/bloodhound:kennel profile [weeks]` (default 8) writes a local profile of how you decide, so the alpha answers as you would. You see it first. It starts no hunt.
 
 ## Skills
 
@@ -161,13 +161,9 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 `/bloodhound:fetch <question>` uses the same machinery for investigation instead of building. After the questions it starts one pack per domain (at most `maxPack`), each with up to `maxPups` pups searching in parallel across the web and your own files; no browser. Each domain agrees on the fields every item needs, and a pack cannot sign off while a field is missing, a value has no source, or "not found" lacks what was tried. The alpha reviews coverage for at most two rounds. Each domain gets a report with a `.sources.json` next to it, plus an `overview.md`, in `docs/research/<topic>/` of your project.
 
-### nose, litter, trail
-
-`/bloodhound:nose [all | pr <nr> | <base>..<head>] [fix]` runs check packs over a diff, a PR or the repo (see `skills/nose/SKILL.md`).
+### litter
 
 `/bloodhound:litter <goal>` runs one build pack per design variant with `evidence: 'screens'` (see `skills/litter/SKILL.md`).
-
-`/bloodhound:trail <url | path> [flows] [fix]` runs one check pack per flow with `evidence: 'screens'` in Claude in Chrome, with one Chrome user at a time over the whole hunt (flow and retest packs one by one, confirm pups one after another, build packs never). Each pack works in a tab of its own, copies its screenshots (`save_to_disk` JPEGs) to `docs/qa/<topic>/<pack>/` and writes `<flow>.md` plus `<flow>.findings.json` (`where` is `<flow>/step <n>`, `evidence` a screenshot path). With `fix`, confirmed faults of medium and higher become build packs. Each approved fix is retested by a check pack `<flow>-retest-<n>` in the report worktree, against the app the alpha starts from the fix worktree on a free temporary port that is not one of the user's fixed ports (see `skills/trail/SKILL.md`).
 
 ### bite, prowl, stalk
 
@@ -179,7 +175,7 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 ### unleash
 
-`/bloodhound:unleash <subject>` is one hunt in rounds. The alpha keeps a list of leads, puts packs on those that could change a conclusion most (each works the way of the skill that fits: fetch, stalk, dig, nose, trail, bite, litter, sniff, prowl, or a try-out in a throwaway worktree), collects new leads, and has every main conclusion attacked by a pack that did not work on it. It stops after two rounds without a new lead. The files are in `docs/unleash/<topic>/`: `brief.pdf` (one page), `report.pdf` and `appendix/` with every report, the leads, the try-outs and `sources.csv`; slides when you want them. Nothing of it is merged into your project.
+`/bloodhound:unleash <subject>` is one hunt in rounds. The alpha keeps a list of leads, puts packs on those that could change a conclusion most (each works the way of the skill that fits: fetch, stalk, dig, bite, litter, sniff, prowl, or a try-out in a throwaway worktree), collects new leads, and has every main conclusion attacked by a pack that did not work on it. It stops after two rounds without a new lead. The files are in `docs/unleash/<topic>/`: `brief.pdf` (one page), `report.pdf` and `appendix/` with every report, the leads, the try-outs and `sources.csv`; slides when you want them. Nothing of it is merged into your project.
 
 **The clock** is kept by the mod in `alpha.json`, so a handover does not reset it. Every heartbeat adds the time since the last one; a pause at the usage limit and a gap longer than `aliveMs` (the computer slept, the alpha was gone) do not count.
 
@@ -198,7 +194,11 @@ Defaults (`packHandoverAt` 40, `silentMin` 30, `maxRejections` 3) can be overrid
 
 ### sniff
 
-`/bloodhound:sniff [all] [fix]` is the check before shipping: one hunt of check packs in `docs/release/<topic>/`, namely the code angles of nose (bugs and security by default), one flow pack per flow as in trail if there is a site or app, a `checks` pack that runs the test command and the leak check and reports each as green, failed or not checked, and an oplevercheck pack if that skill is installed. The alpha writes `overview.md`, whose first line is `Ready`, `Not ready` or `Not fully checked: <parts>`; a chosen part that did not run is never green. Below it come only the confirmed bugs that can be fixed (where, how to repeat, the fix), then what could not be fixed here or was not checked. With `fix`, findings of medium and higher become build packs, and each fix is retested by a new check pack `<part>-retest-<n>` in the report worktree against the fix commit (see `skills/sniff/SKILL.md`). It makes no PDF; `/bloodhound:report` does when you ask.
+`/bloodhound:sniff [all] [fix]` is the check before shipping: one hunt of check packs in `docs/release/<topic>/`, namely code angles (bugs and security by default), one flow pack per user flow if there is a site or app, a `checks` pack that runs the test command and the leak check and reports each as green, failed or not checked, and an oplevercheck pack if that skill is installed. The alpha writes `overview.md`, whose first line is `Ready`, `Not ready` or `Not fully checked: <parts>`; a chosen part that did not run is never green. Below it come only the confirmed bugs that can be fixed (where, how to repeat, the fix), then what could not be fixed here or was not checked. With `fix`, findings of medium and higher become build packs, and each fix is retested by a new check pack `<part>-retest-<n>` in the report worktree against the fix commit (see `skills/sniff/SKILL.md`). It makes no PDF; `/bloodhound:report` does when you ask.
+
+`/bloodhound:sniff code [all | pr <nr> | <base>..<head>] [fix]` is the code review alone: one check pack per angle (bugs, security, performance, test coverage, dead code) over a diff, a PR or the repo, with reports in `docs/audit/<topic>/` (see `skills/sniff/references/code.md`).
+
+`/bloodhound:sniff app <url | path> [flows] [fix]` is the user test alone. It runs one check pack per flow with `evidence: 'screens'` in Claude in Chrome, with one Chrome user at a time over the whole hunt (flow and retest packs one by one, confirm pups one after another, build packs never). Each pack works in a tab of its own, copies its screenshots (`save_to_disk` JPEGs) to `docs/qa/<topic>/<pack>/` and writes `<flow>.md` plus `<flow>.findings.json` (`where` is `<flow>/step <n>`, `evidence` a screenshot path). With `fix`, confirmed faults of medium and higher become build packs. Each approved fix is retested by a check pack `<flow>-retest-<n>` in the report worktree, against the app the alpha starts from the fix worktree on a free temporary port that is not one of the user's fixed ports (see `skills/sniff/references/app.md`).
 
 ### report
 

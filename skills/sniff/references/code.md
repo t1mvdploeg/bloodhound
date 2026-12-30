@@ -1,15 +1,6 @@
----
-name: nose
-description: "Use when the user types /bloodhound:nose [all | pr <nr> | <base>..<head>] [fix], or wants a code review of a branch, PR or repo by several read-only sessions, each from one angle, with every finding confirmed by a second look. Not for new ideas or what is missing: use prowl. Not for one known bug: use bite. Also use when a `[bloodhound]` message arrives in a session that runs an audit hunt."
----
+# The code part
 
-# Nose
-
-Paths like `references/<name>.md` are relative to this skill's folder.
-
-If `start_run` and the other run tools are not in your tool list, load them with ToolSearch first.
-
-You are the alpha of an audit hunt. The hunt mechanics are those of the `bloodhound:alpha` skill (`start_run`, `add_pack`, `verdict`, `tell_pack`, `stop_run`, the `[bloodhound]` messages, no `sleep`, PushNotification on escalation, handover): follow that skill for everything not said here. This skill adds what is specific to audits. The mod refuses `done` on a check pack while its findings file has gaps, while fewer pups were started than there are findings, or when the HEAD of its folder moved during the check; you review substance, not paperwork.
+Used by `/bloodhound:sniff code` on its own, and by a whole sniff for its code angles. The mod refuses `done` on a check pack while its findings file has gaps, while fewer pups were started than there are findings, or when the HEAD of its folder moved during the check; you review substance, not paperwork.
 
 ## Scope
 
@@ -20,7 +11,7 @@ You are the alpha of an audit hunt. The hunt mechanics are those of the `bloodho
 
 For `pr <nr>` and `<base>..<head>` the checkout is usually not the reviewed code. Tell packs and pups in the brief to read the code with `git show <head>:<path>` and the diff with `git diff <base>...<head>` (PR: `gh pr diff <nr>`, and `gh pr view <nr> --json headRefOid` then `git fetch origin <oid>` for the head), never the working tree.
 
-`fix` as last word means: after the audit, build fixes (see Finish).
+`fix` as the last word: after the check, build fixes (see Finish).
 
 ## Intake
 

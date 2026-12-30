@@ -1,6 +1,6 @@
 # Cause brief
 
-One brief per suspected cause. It is a check brief (`../../nose/references/check-brief.md`: marker line, files, confirming, waiting, limits, sign-off) with these differences. Paste both into one text for the pack; it cannot read this folder.
+One brief per suspected cause. It is a check brief (`../sniff/references/check-brief.md`: marker line, files, confirming, waiting, limits, sign-off) with these differences. Paste both into one text for the pack; it cannot read this folder.
 
 `<dir>` is `docs/bite/<topic>`, `<angle>` is `cause-<n>`.
 

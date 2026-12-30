@@ -1,6 +1,6 @@
 ---
 name: bite
-description: "Use when the user types /bloodhound:bite <bug>, or has one known bug that survived an earlier attempt and wants it held until the cause is proven: first a test that fails because of it, then one pack per suspected cause, then the fix. Not for finding unknown bugs in code: use nose. Not for testing a site as a user: use trail. Also use when a `[bloodhound]` message arrives in a session that runs a bite hunt."
+description: "Use when the user types /bloodhound:bite <bug>, or has one known bug that survived an earlier attempt and wants it held until the cause is proven: first a test that fails because of it, then one pack per suspected cause, then the fix. Not for finding bugs nobody knows yet: use sniff. Also use when a `[bloodhound]` message arrives in a session that runs a bite hunt."
 ---
 
 # Bite
@@ -14,7 +14,7 @@ You are the alpha of a bite hunt: one bug, held until its cause is proven. The h
 ## Is this the right command?
 
 - The bug is easy to see and nobody tried yet: say that an ordinary session is cheaper, and stop unless the user still wants a hunt.
-- Several bugs: take the one the user names first. "Are there bugs?" is `/bloodhound:nose`.
+- Several bugs: take the one the user names first. "Are there bugs?" is `/bloodhound:sniff code`.
 
 ## Intake
 
