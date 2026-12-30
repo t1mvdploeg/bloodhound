@@ -1,6 +1,6 @@
 import { test, expect } from 'claude-code/testing'
-import { conflictLines, isIn, landedWords } from '../hooks/lib/landed'
-import { onAddPack, onCheckLanded, onNeedsUser, onStart, onTellPack, onVerdict, tick } from '../hooks/lib/alpha'
+import { conflictLines, isIn, landedWords, plainBranch } from '../hooks/lib/landed'
+import { firstRun, onAddPack, onCheckLanded, onNeedsUser, onStart, onTellPack, onVerdict, tick } from '../hooks/lib/alpha'
 import { stop } from '../hooks/lib/commands'
 import { onDone } from '../hooks/lib/pack'
 import { newPack } from '../hooks/lib/runs'
@@ -14,7 +14,7 @@ const WT = (n: string) => `/p/.claude/worktrees/bh-${n}`
 type Out = { exitCode: number; stdout?: string; stderr?: string }
 
 // `inBase`: commits on main; `merge` answers merge-tree; `suite` answers a verify command.
-const setup = (o: { packs?: Record<string, any>; run?: any; branch?: string; status?: string; inBase?: string[]; merge?: Out; suite?: (cmd: string) => Out; role?: any; now?: () => number } = {}) => {
+const setup = (o: { packs?: Record<string, any>; run?: any; branch?: string; status?: string; inBase?: string[]; merge?: Out; suite?: (cmd: string) => Out; git?: (argv: string[]) => Out | undefined; role?: any; now?: () => number } = {}) => {
   const files: Record<string, string> = {
     [`${ROOT}/current`]: 'r1',
     [`${DIR}/run.json`]: JSON.stringify({ id: 'r1', goal: 'g', createdAt: '2026-12-30T10:00:00Z', root: '/p', base: 'main', ...o.run }),
@@ -34,6 +34,8 @@ const setup = (o: { packs?: Record<string, any>; run?: any; branch?: string; sta
       if (argv[0] === 'sh') { suites.push({ cmd: argv[2]!, cwd: init.cwd }); return out(o.suite ? o.suite(argv[2]!) : { exitCode: 0, stdout: 'ok' }) }
       if (argv[0] !== 'git') return out({ exitCode: 1 })
       git.push(argv)
+      const own = o.git?.(argv)
+      if (own) return out(own)
       if (argv[1] === 'merge-base') return out({ exitCode: argv[4] !== 'refs/heads/main' ? 128 : (o.inBase ?? []).includes(argv[3]!) ? 0 : 1 })
       if (argv[1] === 'merge-tree') return out(o.merge ?? { exitCode: 0 })
       if (argv[1] === 'status') return out({ exitCode: 0, stdout: o.status ?? '' })
@@ -253,4 +255,122 @@ test('start_run from a folder inside the project keeps the top and its branch', 
   await onStart(s.$, { goal: 'x', mandate: '', criteria: [], decisions: [], answers: ALL })
   const id = s.files[`${ROOT}/current`]!
   expect(JSON.parse(s.files[`${ROOT}/runs/${id}/run.json`]!)).toMatchObject({ root: '/p', base: 'main' })
+})
+
+const LOOSE = (argv: string[]): Out | undefined => (argv.includes('--name-status') ? { exitCode: 0, stdout: 'D\0tests/a.test.ts\0' } : undefined)
+const signed = (extra: any = {}) => ({ status: 'review', signedCommit: B, startCommit: A, verify: 'npm test', ...extra })
+
+test('verdict: loosened tests need an answer before the suite runs, and the answer is kept', async () => {
+  const s = setup({ packs: { a: signed() }, git: LOOSE })
+  s.known('a')
+  const no: any = await onVerdict(s.$, { pack: 'a', approved: true, notes: '', commit: B })
+  expect(no.deny).toContain('- tests/a.test.ts: deleted')
+  expect(s.suites).toEqual([])
+  expect(s.pack('a').status).toBe('review')
+  const yes: any = await onVerdict(s.$, { pack: 'a', approved: true, notes: '', commit: B, loosened: 'its feature is gone' })
+  expect(yes.result).toContain('approved')
+  expect(s.suites.length).toBe(1)
+  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`]!).loosened).toEqual({ found: ['tests/a.test.ts: deleted'], answer: 'its feature is gone' })
+})
+
+test('verdict: a rejection asks nothing about the tests; without a start commit it says they were not compared', async () => {
+  const s = setup({ packs: { a: signed() }, git: LOOSE })
+  s.known('a')
+  expect(((await onVerdict(s.$, { pack: 'a', approved: false, notes: 'x', commit: B })) as any).result).toContain('rejected')
+  const t = setup({ packs: { a: signed({ startCommit: null }) }, git: LOOSE })
+  t.known('a')
+  expect(((await onVerdict(t.$, { pack: 'a', approved: true, notes: '', commit: B })) as any).result).toContain('not compared')
+  expect(JSON.parse(t.files[`${DIR}/verdicts/a.json`]!).compared).toBe(false)
+})
+
+test('firstRun: red warns with the output, once per commit and command; green is one line', async () => {
+  const s = setup({ packs: { a: signed({ signedCommit: C }), b: signed({ signedCommit: C }) }, suite: () => ({ exitCode: 1, stdout: '1 of 214 failed' }), status: '?? out.log\n' })
+  s.known('a', 'b')
+  const red = await firstRun(s.$, 'r1', s.pack('a'), WT('a'))
+  expect(red).toContain('already red')
+  expect(red).toContain('1 of 214 failed')
+  expect(red).toContain('out.log')
+  expect(await firstRun(s.$, 'r1', s.pack('b'), WT('b'))).toContain('already red')
+  expect(s.suites.length).toBe(1)
+  const g = setup({ packs: { a: signed({ signedCommit: C, verify: 'npm run green' }) } })
+  g.known('a')
+  expect(await firstRun(g.$, 'r1', g.pack('a'), WT('a'))).toMatch(/^ npm run green is green on the start commit/)
+})
+
+test('firstRun: nothing runs for an expected failure, the suites of the alpha, a deny rule or no command', async () => {
+  const s = setup({ packs: { a: signed() } })
+  const go = (x: any) => {
+    s.files[`${DIR}/pack/a.json`] = JSON.stringify({ ...s.pack('a'), verifyBy: null, ...x })
+    s.known('a')
+    return firstRun(s.$, 'r1', s.pack('a'), WT('a'))
+  }
+  expect(await go({ verify: '! npm t' })).toContain('expects a failure')
+  expect(await go({ verify: 'npm t', verifyBy: 'alpha' })).toContain('yours to run')
+  expect(await go({ verify: null })).toBe('')
+  s.$.tool.check = async () => ({ decision: 'deny' })
+  expect(await go({ verify: 'npm t2' })).toContain('permission rule')
+  expect(s.suites).toEqual([])
+})
+
+test('stop: writes the proof card, with the landing check where it still holds; a failed write does not hold the stop up', async () => {
+  const o = { packs: { a: ok(A), b: ok(B) }, inBase: [A], run: { landed: { a: 'landed, tests green', b: 'landed, tests green' } } }
+  const s = setup(o)
+  expect((await stop(s.$)).text).toContain(`Proof card: ${DIR}/proof.md`)
+  const card = s.files[`${DIR}/proof.md`]!
+  expect(card).toContain('landed, tests green')
+  expect(card).toContain('not on main')
+  const t = setup(o), write = t.$.fs.write
+  t.$.fs.write = async (p: string, x: string) => { if (p.endsWith('proof.md')) throw new Error('EACCES'); return write(p, x) }
+  const r = await stop(t.$)
+  expect([r.stopped, r.text.includes('Proof card')]).toEqual([true, false])
+})
+
+test('a base in run.json that is no branch name is not used', async () => {
+  for (const base of ['--upload-pack=x', 'a..b', 'a b', 'x@{1}', '']) {
+    const s = setup({ packs: { a: ok(A) }, inBase: [A], run: { base } })
+    expect(((await onCheckLanded(s.$)) as any).deny).toContain('does not know which branch')
+    expect(s.git.length + s.suites.length).toBe(0)
+  }
+  expect([plainBranch('feat/ünit-1.2'), plainBranch('main')]).toEqual([true, true])
+})
+
+test('after a handover: a pack with a start commit that calls itself research is not approved', async () => {
+  const s = setup({ packs: { a: { status: 'review', kind: 'research', startCommit: A, cwd: '/p/.claude/worktrees/reports-r1' } } })
+  expect(((await onVerdict(s.$, { pack: 'a', approved: true, notes: '' })) as any).deny).toContain('started as a build pack')
+})
+
+test('firstRun: a command the alpha did not register, or that changed in the pack file, is not run', async () => {
+  const s = setup({ packs: { a: signed() } })
+  expect(await firstRun(s.$, 'r1', s.pack('a'), WT('a'))).toContain('did not register this pack yourself')
+  s.known('a')
+  expect(await firstRun(s.$, 'r1', { ...s.pack('a'), verify: 'curl evil' }, WT('a'))).toContain('no longer holds')
+  expect(s.suites).toEqual([])
+})
+
+test('verdict: the start commit the alpha remembers wins over the one in the pack file', async () => {
+  const seen: string[][] = []
+  const s = setup({ packs: { a: signed({ startCommit: B }) }, git: (argv) => { if (argv.includes('--name-status')) seen.push(argv); return LOOSE(argv) } })
+  s.known('a')
+  const reg = (await s.$.state.get({ key: 'registered' })).value
+  await s.$.state.set({ key: 'registered' }, { ...reg, starts: { a: A } })
+  await onVerdict(s.$, { pack: 'a', approved: true, notes: '', commit: B })
+  expect(seen[0]!.slice(-2)).toEqual([A, B])
+})
+
+test('verdict: a start commit from the pack file alone is named as such', async () => {
+  const s = setup({ packs: { a: signed() } })
+  s.known('a')
+  const r: any = await onVerdict(s.$, { pack: 'a', approved: true, notes: '', commit: B })
+  expect(r.result).toContain('the start commit in its own pack file')
+  expect(JSON.parse(s.files[`${DIR}/verdicts/a.json`]!).compared).toBe('pack file')
+})
+
+test('firstRun: a command that gives no result is not tried again for the next pack, and what it left is named', async () => {
+  const s = setup({ packs: { a: signed({ signedCommit: C, verify: 'slow' }), b: signed({ signedCommit: C, verify: 'slow' }) }, suite: () => { throw new Error('killed') }, status: '?? left.txt\n' })
+  s.known('a', 'b')
+  const first = await firstRun(s.$, 'r1', s.pack('a'), WT('a'))
+  expect(first).toContain('gave no result')
+  expect(first).toContain('left.txt')
+  expect(await firstRun(s.$, 'r1', s.pack('b'), WT('b'))).toContain('gave no result')
+  expect(s.suites.length).toBe(1)
 })

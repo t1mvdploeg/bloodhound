@@ -123,7 +123,7 @@ export async function onStop($: Dollar, e: any, next: any) {
   const l = limitsFor(await readRun($, m.run))
   const d = stopDecision(p, { alphaAlive: !ended && alphaAlive(alpha?.heartbeat ?? null, await $.clock.now(), l), paused: p.status === 'paused' || !!alpha?.paused }, l)
   if (d.kind === 'block') {
-    await update($, m, (x) => ({ blocksInRow: x.blocksInRow + 1, totalBlocks: (x.totalBlocks ?? 0) + 1, progressSinceBlock: false }))
+    await update($, m, (x) => ({ blocksInRow: x.blocksInRow + 1, totalBlocks: (x.totalBlocks ?? 0) + 1, progressSinceBlock: false, background: watching }))
     // The gate can say "rejected" before the notes message arrives, so it carries them itself.
     // The same for a look: the verdict may land while the pack is still ending its turn (live test 0.15.0).
     const notes = !p.lastFromAlpha ? '' : p.status === 'rejected' ? `\nNotes from the alpha: ${esc(p.lastFromAlpha)}`
@@ -156,7 +156,7 @@ export async function onProgress($: Dollar, e: any, next: any) {
   const want = (was === 'approved' ? p?.pinned : p?.signedCommit)?.toLowerCase()
   const gated = was === 'approved' || was === 'review'
   const reopen = gated && (committed || (p?.kind === 'build' && !!p.cwd && !!want && (await worktreeHead($, p.cwd)) !== want))
-  await update($, m, () => ({ progressSinceBlock: true, blocksInRow: 0, lastStep: e.tool, lastProgressAt: new Date().toISOString(), ...(reopen ? { status: 'working' as const } : {}) }))
+  await update($, m, () => ({ progressSinceBlock: true, blocksInRow: 0, background: false, lastStep: e.tool, lastProgressAt: new Date().toISOString(), ...(reopen ? { status: 'working' as const } : {}) }))
   if (reopen) await tell($, m, `[bloodhound] ${m.name} committed after ${was === 'approved' ? 'approval' : 'sign-off'}: a new sign-off is needed`)
   return r
 }

@@ -612,7 +612,7 @@ test('alphaStart: the alpha tools sit behind ToolSearch, except in the alpha its
     await alphaStart($)
     return specs
   }
-  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, set_away: true, needs_user: true, check_landed: true, verdict: true, handover_alpha: true })
+  expect(await run(false)).toEqual({ start_run: true, resume_run: true, stop_run: true, add_pack: true, start_pack: true, tell_pack: true, go_on: true, set_away: true, needs_user: true, check_landed: true, verdict: true, handover_alpha: true })
   expect(new Set(Object.values(await run(true)))).toEqual(new Set([false]))
 })
 

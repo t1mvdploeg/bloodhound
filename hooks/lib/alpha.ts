@@ -12,7 +12,9 @@ import { stop } from './commands'
 import { BAD_COMMIT, esc, isFullHash } from './pack'
 import { worktreeBranch, worktreeHead } from './git'
 import { dirty, gitRaw, isAbs, runVerify } from './verify'
-import { approvedBuilds, LANDED, landedWords } from './landed'
+import { loosened } from './loosened'
+import { readUnleash, settle, stintHolds, stintStep } from './stint'
+import { approvedBuilds, LANDED, landedWords, plainBranch } from './landed'
 import { dialogs, leave, stopPorts, stopSession } from './sessions'
 import { onStartPack, reportCwdProject, reportWorktree } from './start'
 import { onGuard } from './guard'
@@ -158,7 +160,7 @@ export async function tick($: Dollar): Promise<void> {
   const at = a.usage?.at && a.usage.fiveHour === five && a.usage.week === week ? a.usage.at : new Date(now).toISOString()
   const next: AlphaFile = { ...a, heartbeat: new Date(now).toISOString(), contextPct: ctx, usage: { fiveHour: five, week, resetsAt, fiveResetsAt: fiveReset, weekResetsAt: weekReset, at }, cost: rollCost(a.cost, u.cost?.usd ?? null, a.sessionName), notified: n }
   const act = usageAction(five, week, l)
-  const notices: string[] = []
+  const notices: string[] = [], clock: string[] = []
 
   if (act === 'pause' && !a.paused) {
     // Resume at the reset of the window that caused the pause.
@@ -179,6 +181,14 @@ export async function tick($: Dollar): Promise<void> {
     // Packs that paused themselves while no alpha was alive: nobody else would wake them.
     for (const p of packs.filter((p) => p.sessionId && p.status === 'paused'))
       await $.session.send({ to: { sessionId: p.sessionId }, text: '[bloodhound] resume: the usage limit has reset. Continue your brief.' }).catch(() => {})
+  }
+
+  const unleash = readUnleash(rf?.unleash)
+  if (unleash) {
+    const step = stintStep(settle(a.stint, unleash), { deltaMs: now - Date.parse(a.heartbeat), paused: !!(a.paused || next.paused), week, at: now, weekResetsAt: weekReset }, unleash, l.aliveMs)
+    next.stint = step.next
+    notices.push(...step.notices)
+    clock.push(...step.log)
   }
 
   if (act === 'no-new') {
@@ -234,6 +244,7 @@ export async function tick($: Dollar): Promise<void> {
   }
   n.waits = waits
   if (!(await save($, run, a, next))) return // flags first: a crash in a notice must not repeat it
+  for (const line of clock) await appendLog($, run, `${new Date(now).toISOString()} ${line}`).catch(() => {})
   for (const name of [...waited, ...moved]) await modifyPack($, run, name, (p) => (p.status === 'waiting' && p.question ? { ...p, forUser: p.forUser ?? p.question } : p))
   for (const name of waited) {
     const text = `${name} has waited 15 min for the alpha`
@@ -315,6 +326,11 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
     if (!old) return { deny: `bloodhound: no run ${esc(String(e.follows))} to follow.` }
     answers = followed(old, e.answers)
   }
+  if (e.unleash != null) {
+    const week: number | null = await Promise.resolve().then(() => $.session.usage()).then((u: any) => u.rateLimits?.find((r: any) => r.kind === 'seven_day')?.percentUsed ?? null).catch(() => null)
+    const bad = typeof e.unleash.unlimited !== 'boolean' || !isCap(e.unleash.weekCap)
+    if (bad || (week !== null && week >= e.unleash.weekCap)) return { deny: `bloodhound: nothing started. ${week === null ? 'How much of the weekly limit is used is not known here' : `${week}% of the weekly limit is used now`}. Ask the user, then give unleash: { unlimited (true: never ask, false: ask every 8 hours of work), weekCap (percentage of the week it may go up to, 1 to 95, above what is used now) }.` }
+  }
   const asked = intake(answers)
   if ('deny' in asked) return asked
   const now = await $.clock.now()
@@ -327,7 +343,7 @@ export async function onStart($: Dollar, e: any): Promise<{ result: string; deny
   const given = cleanLimits(e.limits)
   const limits: Partial<Limits> = { ...k.limits, ...given }
   for (const key of ['maxPack', 'maxPups'] as const) if (given[key] != null) limits[key] = Math.min(given[key]!, k.limits[key] ?? LIMITS[key])
-  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy, answers: asked.answers, away: e.away === true, models: modelsFor({ models: k.models } as RunFile), ...(e.follows != null ? { follows: String(e.follows) } : {}), ...(await projectNow($)) }
+  const run: RunFile = { id, goal, createdAt: iso, mandate: String(e.mandate ?? ''), decisions: e.decisions ?? [], criteria: e.criteria ?? [], limits, maxHeavy: k.maxHeavy, answers: asked.answers, away: e.away === true, models: modelsFor({ models: k.models } as RunFile), ...(e.follows != null ? { follows: String(e.follows) } : {}), ...(e.unleash != null ? { unleash: { hours: e.unleash.unlimited ? null : 8, weekCap: e.unleash.weekCap } } : {}), ...(await projectNow($)) }
   await writeJson($, `${dir}/run.json`, run)
   await appendLog($, id, `${iso} run started: ${goal}${run.follows ? ` (follows ${run.follows})` : ''}`)
   await setCurrentRun($, id)
@@ -373,7 +389,9 @@ export async function onResume($: Dollar, e: any): Promise<{ result: string; den
   const short = (t: string, max: number) => esc(t).split('\n').join(' ').slice(0, max)
   // Before 0.13 (no answers in run.json) the alpha did not tag the user's corrections.
   const untagged = run.answers ? '' : `This hunt started before 0.13.0: the user's corrections may not be tagged "user decision", so read all of ${await runDir($, id)}/log.md.`
-  const out = [handover.trim(), summaryLine(packs, await readAlpha($, id)),
+  const u = readUnleash(run.unleash), hold = u && stintHolds(settle(a?.stint, u))
+  const kind = u ? `This is an unleash hunt: load the bloodhound:unleash skill now and follow it, and read leads.md in ${await runDir($, id)}.${hold ? ` The clock: ${hold}` : ''}` : ''
+  const out = [kind, handover.trim(), summaryLine(packs, await readAlpha($, id)),
     ...packs.map((p) => {
       const commit = p.pinned ?? p.signedCommit
       const asked = ['waiting', 'review'].includes(p.status) && p.question
@@ -389,17 +407,18 @@ ${capsLine(run)}` }
 export async function alphaStart($: Dollar): Promise<void> {
   // Tools in every session, behind ToolSearch (a plain session becomes the alpha by finding start_run); the alpha itself has them in its tool list.
   const isDeferred = !(await alphaRun($))
-  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, answers: { type: 'object', description: `The user\'s answers, one non-empty string each: ${Object.entries(QUESTIONS).map(([k, q]) => `${k} (${q})`).join(' ')} The call is refused without it. Never an answer the user did not give; "Not asked, the user said earlier: ..." is valid.` }, away: { type: 'boolean', description: 'The user said they are away: then you may judge a new look for them. Change it later with set_away.' }, decisions: { type: 'array', items: { type: 'string' } }, follows: { type: 'string', description: 'A correction round: the run id of the hunt it corrects. Answers you leave out come from that hunt, except purpose and result.' }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
+  await $.tool.register({ name: 'start_run', description: 'Start a bloodhound run and become its alpha session.', inputSchema: { type: 'object', properties: { goal: { type: 'string' }, mandate: { type: 'string' }, criteria: { type: 'array', items: { type: 'string' } }, answers: { type: 'object', description: `The user\'s answers, one non-empty string each: ${Object.entries(QUESTIONS).map(([k, q]) => `${k} (${q})`).join(' ')} The call is refused without it. Never an answer the user did not give; "Not asked, the user said earlier: ..." is valid.` }, away: { type: 'boolean', description: 'The user said they are away: then you may judge a new look for them. Change it later with set_away.' }, decisions: { type: 'array', items: { type: 'string' } }, follows: { type: 'string', description: 'A correction round: the run id of the hunt it corrects. Answers you leave out come from that hunt, except purpose and result.' }, unleash: { type: 'object', description: 'Only for an unleash hunt. Empty: starts nothing and says how much of the week is used.', properties: { unlimited: { type: 'boolean' }, weekCap: { type: 'number' } } }, limits: { type: 'object', description: 'Optional per-run overrides; maxPack and maxPups cannot go above the kennel caps (/bloodhound:kennel).' } }, required: ['goal', 'mandate', 'criteria', 'decisions'] }, isDeferred })
   await $.tool.register({ name: 'resume_run', description: 'Resume an existing bloodhound run as its alpha session.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, isDeferred })
   await $.tool.register({ name: 'stop_run', description: 'End the active bloodhound run and release its packs (alpha only, or any session when the alpha is gone).', inputSchema: { type: 'object', properties: {} }, isDeferred })
   const str = { type: 'string' }
   await $.tool.register({ name: 'add_pack', description: 'Register a pack (a work session) before you start it. A session only becomes a pack that is registered here.', inputSchema: { type: 'object', properties: { name: str, kind: { type: 'string', enum: ['build', 'research', 'check'] }, cwd: str, dependsOn: { type: 'array', items: str }, fields: { type: 'array', items: str }, report: str, model: str, verify: { type: 'string', description: 'The exact test command, as bash runs it in the worktree root; no pipe and no `|| true`, they hide a failure. Calling add_pack again for an open build pack changes only this. The mod runs it itself at the approval.' }, verifyBy: { type: 'string', enum: ['alpha'], description: 'Only for tests that take longer than 10 minutes: you run them and give the result with the verdict.' }, taste: { type: 'boolean', description: 'A new look: the pack makes one screen first and waits until the user has judged it.' }, evidence: { type: 'string', enum: ['screens'] }, ports: { type: 'array', items: { type: 'integer' }, description: 'Dev-server ports this pack (and its pups) may use; on approval the mod stops what listens there.' } }, required: ['name', 'kind', 'cwd'] }, isDeferred })
   await $.tool.register({ name: 'start_pack', description: 'Start a registered pack: makes a build pack its worktree (from a commit, if given) and copies the project local settings, writes the brief to the run folder and starts claude --bg in the pack folder.', inputSchema: { type: 'object', properties: { pack: str, brief: { type: 'string', description: 'The whole brief.' }, from: { type: 'string', description: 'Full commit hash a new build worktree starts from (default: the project HEAD).' }, model: str }, required: ['pack', 'brief'] }, isDeferred })
   await $.tool.register({ name: 'tell_pack', description: 'Send a message to a pack session (answers, re-briefs, extra work). The text goes into the rules the pack sees as from the alpha, also after a handover.', inputSchema: { type: 'object', properties: { pack: str, text: str, keepQuestion: { type: 'boolean', description: 'The question of this pack is still with the user: it stays under NEEDS YOU, also after the sign-off.' } }, required: ['pack', 'text'] }, isDeferred })
+  await $.tool.register({ name: 'go_on', description: "The user's answer to the clock of an unleash hunt (alpha only): go on or finish. Never without their own answer.", inputSchema: { type: 'object', properties: { go: { type: 'boolean' }, unlimited: { type: 'boolean', description: 'With go: never ask again.' }, weekCap: { type: 'number', description: 'Another share of the week, 1 to 95, when the user names one.' } }, required: ['go'] }, isDeferred })
   await $.tool.register({ name: 'set_away', description: 'The user leaves or is back (alpha only). While away you may judge a new look yourself.', inputSchema: { type: 'object', properties: { away: { type: 'boolean' } }, required: ['away'] }, isDeferred })
   await $.tool.register({ name: 'needs_user', description: 'Pass a question of a pack on to the user (alpha only): it moves to NEEDS YOU in the pane until you answer the pack.', inputSchema: { type: 'object', properties: { pack: str, question: { type: 'string', description: 'The choice in one line, as the user should read it.' }, answered: { type: 'boolean', description: 'Instead of question: the user answered a parked question, take it away.' } }, required: ['pack'] }, isDeferred })
   await $.tool.register({ name: 'check_landed', description: 'After the merge (alpha only): looks per approved build pack whether its commit is on the branch the hunt started from and, when the project is on that branch and clean, runs each verify command once there. Merges and pushes nothing. Can take 10 minutes per command.', inputSchema: { type: 'object', properties: {} }, isDeferred })
-  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. A whole verdict on a build pack needs commit, a rejection too. The mod runs the verify command of the pack itself (up to 10 minutes) and refuses an approval when it fails. With piece "taste" it passes on what the user said about the first screen of a new look.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: { type: 'string', enum: ['taste'] }, by: { type: 'string', enum: ['user', 'alpha'], description: 'With piece: who judged the look. An approval by alpha only while the user is away.' }, verify: { type: 'string', description: "Only when asked: the verify command of a pack you did not register yourself, or 'none' when it has none and the brief agrees." }, tests: { type: 'object', description: "Only for a pack with verifyBy 'alpha': your own run of its verify command.", properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
+  await $.tool.register({ name: 'verdict', description: 'Approve or reject a pack. A whole verdict on a build pack needs commit, a rejection too. The mod runs the verify command of the pack itself (up to 10 minutes) and refuses an approval when it fails. With piece "taste" it passes on what the user said about the first screen of a new look.', inputSchema: { type: 'object', properties: { pack: str, approved: { type: 'boolean' }, notes: str, commit: str, piece: { type: 'string', enum: ['taste'] }, by: { type: 'string', enum: ['user', 'alpha'], description: 'With piece: who judged the look. An approval by alpha only while the user is away.' }, verify: { type: 'string', description: "Only when asked: the verify command of a pack you did not register yourself, or 'none' when it has none and the brief agrees." }, loosened: { type: 'string', description: 'Only when asked: why each removed, skipped or changed test the mod listed is fine.' }, tests: { type: 'object', description: "Only for a pack with verifyBy 'alpha': your own run of its verify command.", properties: { commit: str, passed: { type: 'boolean' }, summary: str }, required: ['commit', 'passed', 'summary'] } }, required: ['pack', 'approved', 'notes'] }, isDeferred })
   await $.tool.register({ name: 'handover_alpha', description: 'Hand the run to a fresh alpha (alpha only): writes handover.md and opens a new terminal that resumes the run.', inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The handover: state, open questions, status per pack, next steps, and every correction or preference the user gave.' }, force: { type: 'boolean', description: 'Open a terminal again after one that failed to start.' } }, required: ['text'] }, isDeferred })
   if (await alphaRun($)) { startTimer($); guardedTick($) }
 }
@@ -485,7 +504,14 @@ const regOf = (p: PackFile): Reg => ({ kind: p.kind, verify: p.verify ?? null, v
 async function remember($: Dollar, run: string, p: PackFile): Promise<void> {
   await locked('registered', async () => {
     const old = (await $.state.get(REG))?.value
-    await $.state.set(REG, { run, packs: { ...(old?.run === run ? old.packs : {}), [p.name]: regOf(p) } })
+    await $.state.set(REG, { run, packs: { ...(old?.run === run ? old.packs : {}), [p.name]: regOf(p) }, starts: old?.run === run ? old.starts ?? {} : {} })
+  })
+}
+// The commit a build pack started from, kept here too: its own file could name a later one and hide what it did to the tests.
+async function rememberStart($: Dollar, run: string, name: string, start: string): Promise<void> {
+  await locked('registered', async () => {
+    const old = (await $.state.get(REG))?.value, mine = old?.run === run ? old : { run, packs: {} }
+    await $.state.set(REG, { ...mine, starts: { ...mine.starts, [name]: mine.starts?.[name] ?? start } }) // the first start counts, also after a restart
   })
 }
 // null when the pack file still says what was registered. A new alpha (handover) has no memory of it and names the command once.
@@ -501,6 +527,7 @@ async function tampered($: Dollar, run: string, p: PackFile, named: unknown, fol
   // Nothing vouches for the folder in the pack file now: the one the alpha gives must be the same.
   if (folder !== undefined && folderOf(folder) !== folderOf(p.cwd ?? '')) return `bloodhound: ${p.name} works in ${esc(String(p.cwd))} according to its pack file, not in ${esc(folder)}. Nothing changed; check the brief, and tell the user when the pack file is wrong.`
   // A pack in a build folder that calls itself something else would skip its tests.
+  if (p.kind !== 'build' && p.startCommit) return `bloodhound: ${p.name} started as a build pack (it has a start commit) but its pack file says ${esc(String(p.kind))}. Not approved; tell the user.`
   if (p.kind !== 'build' && (!p.cwd || p.cwd.split(/[\\/]/).includes('..') || /\/worktrees\/bh-/.test(folderOf(p.cwd)))) return `bloodhound: ${p.name} has no folder or a build folder (${esc(String(p.cwd))}) but its pack file says ${esc(String(p.kind))}. Not approved; tell the user.`
   if (p.kind === 'build' && !p.verify && folder === undefined && named !== 'none')
     return `bloodhound: you did not register ${p.name} yourself (a handover, or it joined by hand), and its pack file names no test command. Check its brief: is there one? Then the pack file is wrong, tell the user. None there either? Give the verdict again with verify: 'none'.`
@@ -535,12 +562,42 @@ async function modTests($: Dollar, run: string, p: PackFile, commit: string): Pr
   } finally { testing = null }
 }
 
+// The tests on the commit a pack starts from, once per commit and command: a suite that is red already would only show at
+// the sign-off, hours later. A warning, never a refusal: some packs start red on purpose.
+const firstRuns = new Map<string, string>()
+export async function firstRun($: Dollar, run: string, p: PackFile, cwd: string): Promise<string> {
+  if (!p.verify) return ''
+  const cmd = esc(p.verify)
+  // As at the verdict: only what this alpha registered runs without a prompt, never what a pack file says now.
+  const old = (await $.state.get(REG))?.value, kept: Reg | undefined = old?.run === run ? old.packs?.[p.name] : undefined
+  if (!kept) return ` ${cmd} was not tried on the start commit: you did not register this pack yourself (a handover).`
+  if (kept.kind !== p.kind || kept.verify !== p.verify || kept.verifyBy !== (p.verifyBy ?? null) || kept.cwd !== p.cwd) return `\nWarning: the pack file of ${p.name} no longer holds the test command and folder you registered. Nothing was run; tell the user.`
+  const skip = /^\s*!/.test(p.verify) ? 'it expects a failure' : p.verifyBy === 'alpha' ? 'its tests are yours to run' : testing ? `the tests of ${testing} are running` : null
+  if (skip) return ` ${cmd} was not tried on the start commit: ${skip}.`
+  const head = await worktreeHead($, cwd), key = `${head} ${p.verify}`
+  const known = head && firstRuns.get(key)
+  if (known) return known
+  testing = p.name
+  try {
+    const rule = await Promise.resolve().then(() => $.tool.check({ tool: 'Bash', input: { command: p.verify! } })).catch(() => null)
+    if (rule?.decision === 'deny') return ` ${cmd} was not tried on the start commit: a permission rule refuses it.`
+    const r = await runVerify($, cwd, p.verify)
+    const left = (await dirty($, cwd)) ?? []
+    const wrote = left.length ? `\nThe test run itself left files in the worktree (${left.slice(0, 5).map((l) => esc(l.trim())).join(', ')}): not the pack's work. Tell it, or git-ignore them.` : ''
+    const said = 'error' in r ? `\nWarning: ${cmd} gave no result on the start commit: ${r.error}. The pack cannot be approved with it; put it right with add_pack (same name, kind and cwd).`
+      : r.ok ? ` ${cmd} is green on the start commit (${r.seconds} s).`
+      : `\nWarning: ${cmd} is already red on the start commit (exit ${r.exitCode}, ${r.seconds} s), or cannot run in a fresh worktree. This pack cannot be approved with it. Unless it is there to repair that: have it repaired first, or give a narrower command.\n${esc(r.tail).split('\n').slice(-10).join('\n')}`
+    if (head) firstRuns.set(key, said)
+    return said + wrote
+  } finally { testing = null }
+}
+
 // After the merge: is every approved commit on the base branch, and are the tests green there?
 export async function onCheckLanded($: Dollar): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
   const run = await currentAlphaRun($)
   if (typeof run !== 'string') return run
   const rf = await readRun($, run)
-  if (!rf?.base || !rf.root) return { deny: 'bloodhound: this hunt does not know which branch it started from (no git branch, or a hunt from before 0.16). Compare the pinned commits by hand.' }
+  if (!plainBranch(rf?.base) || !rf?.root) return { deny: 'bloodhound: this hunt does not know which branch it started from (no git branch, a name in run.json that is none, or a hunt from before 0.16). Compare the pinned commits by hand.' }
   // run.json is a plain file: tests run only in the project this session is in.
   if (folderOf((await projectRoot($)) ?? '') !== folderOf(rf.root)) return { deny: `bloodhound: run.json names ${esc(rf.root)} as the project, but this session is in another folder. Nothing was run; tell the user.` }
   if (testing) return { deny: `bloodhound: the tests of ${testing} are still running; try again when they are done.` }
@@ -641,6 +698,22 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
     const no = await tampered($, run, p, e.verify)
     if (no) return { deny: no }
   }
+  // Before the tests: a green run of loosened tests proves nothing, and asking afterwards would run them twice.
+  let loose: Verdict['loosened'] = null, uncompared = '', compared: Verdict['compared'] = false
+  if (whole && e.approved && p.kind === 'build') {
+    const reg = (await $.state.get(REG))?.value
+    const mine: string | null = (reg?.run === run ? reg.starts?.[p.name] : null) ?? null, start = mine ?? p.startCommit ?? null
+    const found = start && isFullHash(start) && p.cwd ? await loosened($, p.cwd, start, commit!, p.verify ?? '') : null
+    compared = found ? (mine ? 'registered' : 'pack file') : false
+    if (!found) uncompared = ' Its tests were not compared with the start commit: look yourself whether one was removed or skipped.'
+    else if (!mine) uncompared = ` Its tests were compared with ${start!.slice(0, 12)}, the start commit in its own pack file (you did not start it yourself): check that this is where the pack began.`
+    if (found?.length) {
+      const answer = String(e.loosened ?? '').trim()
+      const list = found.map((l) => `- ${esc(l).split('\n').join(' ')}`)
+      if (!answer) return { deny: `bloodhound: not approved yet, and the tests were not run. ${p.name} changed what judges its work:\n${list.join('\n')}\nLook at each one in the diff. Right? Give the verdict again with loosened: why each one is fine. Not right? Reject.` }
+      loose = { found, answer }
+    }
+  }
   // A verify pack is approved only when the mod's own run of the tests on the approved commit is green. Only a pack registered
   // with verifyBy 'alpha' (a suite the mod cannot wait for) rests on the alpha's word.
   const t = e.tests
@@ -661,7 +734,7 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
   // round and rejections are in the file so they can be restored from it.
   const v = { pack: p.name, approved: !!e.approved, notes: String(e.notes ?? ''), commit, piece, at: new Date(await $.clock.now()).toISOString(), round, rejections,
     // Every rejection stays readable after the approval overwrites the notes: the lessons at the end of a hunt come from it.
-    rejected: [...(prev?.rejected ?? []), ...(e.approved ? [] : [{ round, commit, piece, notes: String(e.notes ?? '') }])], ...(tests ? { tests } : {}) }
+    rejected: [...(prev?.rejected ?? []), ...(e.approved ? [] : [{ round, commit, piece, notes: String(e.notes ?? '') }])], ...(tests ? { tests } : {}), ...(loose ? { loosened: loose } : {}), ...(whole && e.approved && p.kind === 'build' ? { compared } : {}) }
   // shortcut: a re-read just before writing narrows, not closes, the race with a new sign-off; the fs API has no lock.
   const now = whole ? await readPack($, run, p.name) : p
   if (whole && (now?.status !== 'review' || now?.signedCommit !== p.signedCommit)) return { deny: `bloodhound: ${p.name} changed during your review (new commit or sign-off). Review it again.` }
@@ -697,7 +770,7 @@ export async function onVerdict($: Dollar, e: any): Promise<{ result: string; de
       stopped += ` Dev servers: ${lines.join('; ')}.`
     }
   }
-  return { result: `Verdict ${v.approved ? 'approved' : 'rejected'}${piece ? ` for ${piece}` : ''} recorded for ${p.name}.${whole && v.approved && p.kind === 'build' && !p.verify ? ' It had no tests: say so in the summary.' : ''}${stopped}${escalate}` }
+  return { result: `Verdict ${v.approved ? 'approved' : 'rejected'}${piece ? ` for ${piece}` : ''} recorded for ${p.name}.${whole && v.approved && p.kind === 'build' && !p.verify ? ' It had no tests: say so in the summary.' : ''}${uncompared}${stopped}${escalate}` }
 }
 
 // Any session can send a peer message with the mod's prefix, so the text goes into the pack file (shown by compose) and only a content-free wake-up is sent.
@@ -715,17 +788,53 @@ export async function onTellPack($: Dollar, e: any): Promise<{ result: string; d
   return { result: `Sent to ${p.name}.` }
 }
 
+// null for every hunt that is not an unleash.
+async function stintNow($: Dollar, run: string, a: AlphaFile | null) {
+  const u = readUnleash((await readRun($, run))?.unleash)
+  return u && settle(a?.stint, u)
+}
+
+// The user's answer to the clock of an unleash hunt.
+export async function onGoOn($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
+  const run = await currentAlphaRun($)
+  if (typeof run !== 'string') return run
+  const u = readUnleash((await readRun($, run))?.unleash)
+  if (!u) return { deny: 'bloodhound: only an unleash hunt has a clock.' }
+  if (typeof e.go !== 'boolean') return { deny: "bloodhound: go is true or false: the user's own answer." }
+  if (e.weekCap != null && !isCap(e.weekCap)) return { deny: 'bloodhound: weekCap is a percentage from 1 to 95.' }
+  const a = await readAlpha($, run), s = settle(a?.stint, u)
+  // After the reset the last figure is still that of the old week.
+  const cap = e.weekCap ?? u.weekCap, last = a?.usage.week ?? null, week = last === s.oldWeek ? null : last
+  if (e.go && week !== null && week >= cap) return { deny: `bloodhound: ${week}% of the week is used and ${cap}% was agreed: it would stop again at once. Ask the user for a higher weekCap (at most 95), or wait for the reset.` }
+  const at = new Date(await $.clock.now()).toISOString()
+  await modifyJson<RunFile>($, `${await runDir($, run)}/run.json`, (x) => x && { ...x, unleash: { ...u, weekCap: cap, ...(e.go && e.unlimited === true ? { hours: null } : {}), answer: { at, go: e.go } } })
+  await appendLog($, run, `${at} user decision: ${e.go ? `go on${e.unlimited === true ? ', no limit in time' : ''}${cap !== u.weekCap ? `, up to ${cap}% of the week` : ''}` : 'do not go on: finish and deliver'}`).catch(() => {})
+  return { result: e.go ? `The hunt goes on${e.unlimited === true || u.hours === null ? ', without a limit in time' : `: the next question comes after ${u.hours} hours of work`}. You may start new packs.` : 'No new packs start. Let running packs finish, deliver what is there, then stop_run.' }
+}
+const isCap = (v: unknown): v is number => typeof v === 'number' && v >= 1 && v <= 95
+
 export async function startPack($: Dollar, e: any): Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }> {
   const run = await currentAlphaRun($)
   if (typeof run !== 'string') return run
   const l = limitsFor(await readRun($, run))
   // A fresh session for a pack that handed over is no new pack: it may start below the pause, never during one.
   const handover = (await readPack($, run, String(e.pack ?? '')).catch(() => null))?.status === 'handover'
-  const a = await readAlpha($, run)
-  const act = usageAction(a?.usage.fiveHour ?? null, a?.usage.week ?? null, l)
-  if (a?.paused || act === 'pause') return { deny: 'bloodhound: the hunt is paused at the usage limit: start no pack.' }
-  if (!handover && act !== 'ok') return { deny: `bloodhound: usage is at ${l.noNewAt}% or more: start no new packs.` }
-  return onStartPack($, run, e)
+  const why = async (): Promise<string | null> => {
+    const a = await readAlpha($, run)
+    const act = usageAction(a?.usage.fiveHour ?? null, a?.usage.week ?? null, l)
+    if (a?.paused || act === 'pause') return 'bloodhound: the hunt is paused at the usage limit: start no pack.'
+    if (!handover && act !== 'ok') return `bloodhound: usage is at ${l.noNewAt}% or more: start no new packs.`
+    const hold = handover ? null : stintHolds(await stintNow($, run, a))
+    return hold && `bloodhound: no new pack now: ${hold}`
+  }
+  const no = await why()
+  if (no) return { deny: no }
+  return onStartPack($, run, e, async (p, cwd, start) => {
+    if (start) await rememberStart($, run, p.name, start)
+    const note = await firstRun($, run, p, cwd)
+    // The tests may have taken minutes: a pause or the clock can have come in between.
+    return { note, deny: (await why()) ?? undefined }
+  })
 }
 
 export const STOP = 'mcp__bloodhound__stop_run'
@@ -743,6 +852,7 @@ export function registerAlpha(on: On): void {
   on('tool.call', { tool: ADD_PACK }, ($, e) => onAddPack($, e)).catch(() => ({ deny: 'bloodhound: add_pack failed.' }))
   on('tool.call', { tool: START_PACK }, ($, e) => startPack($, e)).catch(() => ({ deny: 'bloodhound: start_pack failed; start the pack by hand (see the alpha skill).' }))
   on('tool.call', { tool: VERDICT }, ($, e) => onVerdict($, e)).catch(() => ({ deny: 'bloodhound: verdict failed.' }))
+  on('tool.call', { tool: 'mcp__bloodhound__go_on' }, ($, e) => onGoOn($, e)).catch(() => ({ deny: 'bloodhound: go_on failed.' }))
   on('tool.call', { tool: 'mcp__bloodhound__set_away' }, ($, e) => onSetAway($, e)).catch(() => ({ deny: 'bloodhound: set_away failed.' }))
   on('tool.call', { tool: 'mcp__bloodhound__check_landed' }, ($) => onCheckLanded($)).catch(() => ({ deny: 'bloodhound: check_landed failed.' }))
   on('tool.call', { tool: 'mcp__bloodhound__needs_user' }, ($, e) => onNeedsUser($, e)).catch(() => ({ deny: 'bloodhound: needs_user failed.' }))

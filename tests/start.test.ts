@@ -234,3 +234,76 @@ test('start_pack: the start commit is kept once; a branch from an earlier start 
   await onStartPack(again.$, 'r1', { pack: 'a', brief: 'b' })
   expect(pk(again).startCommit).toBeUndefined()
 })
+
+// A project with a .worktreeinclude: `listed` matches it, `ignored` is what git ignores of that.
+const including = (listed: string[], ignored: string[], pack: any = {}, o: any = {}) => {
+  const s = setup(pack, o)
+  s.files['/w/.worktreeinclude'] = 'x'
+  for (const p of listed) s.files[`/w/${p}`] = `secret of ${p}`
+  const plain = s.$.process.run, read = s.$.fs.read, fs = s.$.fs as any
+  fs.read = async (p: string, o?: any) => (o?.as === 'bytes' ? { base64: await read(p) } : read(p))
+  fs.write = async (p: string, t: any) => { s.files[p] = typeof t === 'string' ? t : t.base64 }
+  s.$.process.run = async (argv: string[], init: any) => {
+    if (argv.includes('ls-files')) return { exitCode: 0, stdout: listed.map((p) => `${p}\0`).join(''), stderr: '' }
+    if (argv[0] === 'mkdir') return { exitCode: 0, stdout: '', stderr: '' }
+    if (argv[0] === 'cp') { if (o.cpFails) return { exitCode: 1, stdout: '', stderr: 'denied' }; s.files[argv[4]!] = s.files[argv[3]!]!; s.runs.push({ argv }); return { exitCode: 0, stdout: '', stderr: '' } }
+    if (argv.includes('--stdin')) s.runs.push({ argv, cwd: init.cwd })
+    if (argv.includes('--stdin')) return { exitCode: ignored.length ? 0 : 1, stdout: ignored.map((p) => `${p}\0`).join(''), stderr: '' }
+    return plain(argv, init)
+  }
+  return s
+}
+
+test('start_pack: ignored files from .worktreeinclude go along, by name only and never over a file', async () => {
+  const s = including(['.env', 'loose.txt', 'sub/.env'], ['.env', 'sub/.env'])
+  s.files[`${WT}/sub/.env`] = 'mine'
+  const r: any = await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' })
+  expect(r.result).toContain('Copied from .worktreeinclude: .env.')
+  expect(r.result).not.toContain('secret of')
+  expect([s.files[`${WT}/.env`], s.files[`${WT}/sub/.env`], s.files[`${WT}/loose.txt`]]).toEqual(['secret of .env', 'mine', undefined])
+})
+
+test('start_pack: too many files or a failing copy never hold the start up', async () => {
+  const many = Array.from({ length: 201 }, (_, i) => `node_modules/${i}`)
+  const s = including(many, many)
+  const r: any = await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' })
+  expect(r.result).toContain('nothing copied')
+  expect(s.files[`${WT}/node_modules/0`]).toBe(undefined)
+  const t = including(['.env'], ['.env'], {}, { cpFails: true })
+  expect(((await onStartPack(t.$, 'r1', { pack: 'a', brief: 'x' })) as any).result).toContain('Not copied: .env')
+})
+
+test('start_pack: the report worktree gets them too', async () => {
+  const cwd = '/w/.claude/worktrees/reports-r1'
+  const s = including(['.env'], ['.env'], { kind: 'research', cwd })
+  s.files[`${cwd}/.git`] = 'gitdir: /w/.git/worktrees/reports-r1'; s.files['/w/.git/worktrees/reports-r1/HEAD'] = SHA
+  await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' })
+  expect(s.files[`${cwd}/.env`]).toBe('secret of .env')
+})
+
+test('start_pack: the first test run happens in a new worktree before the session starts, not on a restart', async () => {
+  const s = setup(), seen: number[] = []
+  const before = async () => { seen.push(s.runs.filter((r) => r.argv.includes('--bg')).length); return { note: ' RED' } }
+  expect(((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' }, before)) as any).result).toContain(' RED')
+  await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' }, before)
+  expect(seen).toEqual([0])
+})
+
+test('start_pack: the worktree decides what is ignored; the mode of a secret is kept, and Windows copies bytes', async () => {
+  const s = including(['.env'], ['.env'])
+  await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' })
+  expect(s.runs.find((r) => r.argv.includes('--stdin'))?.cwd).toBe(WT)
+  expect(s.runs.find((r) => r.argv[0] === 'cp')?.argv).toEqual(['cp', '-p', '--', '/w/.env', `${WT}/.env`])
+  const w = including(['.env'], ['.env'], {}, { win: true })
+  await onStartPack(w.$, 'r1', { pack: 'a', brief: 'x' })
+  expect(w.files[`${WT}/.env`]).toBe('secret of .env')
+  expect(w.runs.some((r) => r.argv[0] === 'cp')).toBe(false)
+})
+
+test('start_pack: a pause that came during the first test run starts no session; the next call uses the worktree', async () => {
+  const s = setup()
+  const r: any = await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' }, async () => ({ note: '', deny: 'PAUSED.' }))
+  expect(r.deny).toContain('PAUSED. The worktree of a is ready')
+  expect(s.runs.some((x) => x.argv.includes('--bg'))).toBe(false)
+  expect(((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'x' })) as any).result).toContain('Started pack a')
+})

@@ -7,10 +7,11 @@ import { limitsFor, listPacks, readAlpha, readPack, readRun, readVerdict } from 
 import { getRole } from './role'
 import { LOGO } from './logo'
 import { approvedBuilds } from './landed'
+import { readUnleash, settle, workedLine, type Unleash } from './stint'
 
 type On = Parameters<Register>[0]
 type Dollar = any
-type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number; startedAt?: string; verdicts?: Record<string, Verdict>; landed?: Record<string, string> }
+type View = Omit<NonNullable<PluginState['bloodhound']['view']>, 'alpha' | 'packs'> & { alpha: AlphaFile | null; packs: PackFile[]; silentMin?: number; startedAt?: string; verdicts?: Record<string, Verdict>; landed?: Record<string, string>; unleash?: Unleash }
 
 const ALPHA_PANE = 'bloodhound-alpha'
 const PACK_PANE = 'bloodhound-pack'
@@ -228,6 +229,7 @@ export function alphaLines(v: View | null, nowMs = Date.now(), W = 40, H = 0): L
   const total = spent.some((n) => n !== null) || mine !== null ? spent.reduce<number>((s, n) => s + (n ?? 0), 0) + (mine ?? 0) : null
   p.kv('cost', total === null ? '–' : `${usd(total)}${mine === null ? '' : ` (alpha ${usd(mine)})`}`)
   if (u && (u.fiveHour !== null || u.week !== null)) p.kv('usage', `5h ${pct(u.fiveHour)} · week ${pct(u.week)}`)  // no reading: no line
+  if (v.unleash) p.kv('worked', workedLine(settle(a?.stint, v.unleash), v.unleash))
   if (v.landed) {
     const words = v.packs.map((x) => v.landed![x.name] ?? ''), red = words.some((w) => w.includes('tests red'))
     p.kv('landed', `${words.filter((w) => w.startsWith('landed')).length} of ${approvedBuilds(v.packs).length}${red ? ' · tests red' : ''}`, { fg: red ? K.red : K.fg })
@@ -290,7 +292,7 @@ export async function refresh($: Dollar): Promise<void> {
       const packs = r.role === 'alpha' ? await listPacks($, r.run) : [await readPack($, r.run, r.name ?? '')].filter((p) => p !== null)
       const verdicts: Record<string, Verdict> = {}
       for (const p of packs) { const d = await readVerdict($, r.run, p.name).catch(() => null); if (d) verdicts[p.name] = d }
-      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, startedAt: run.createdAt, alpha: await readAlpha($, r.run), packs, verdicts, ...(run.landed ? { landed: run.landed } : {}) }
+      v = { ...v, ok: true, goal: run.goal, silentMin: limitsFor(run).silentMin, startedAt: run.createdAt, alpha: await readAlpha($, r.run), packs, verdicts, ...(run.landed ? { landed: run.landed } : {}), ...(readUnleash(run.unleash) ? { unleash: readUnleash(run.unleash)! } : {}) }
     }
   } catch { /* stays ok: false */ }
   await $.state.set(viewRef, v)

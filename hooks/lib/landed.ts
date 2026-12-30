@@ -6,6 +6,9 @@ import { readVerdict } from './runs'
 type Dollar = any
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
 
+// run.json is a plain file: only what git itself allows as a branch name counts, and nothing that reads as an option.
+export const plainBranch = (b: unknown): b is string => typeof b === 'string' && !!b && !/^-|\.\.|@\{|[\s~^:?*[\\\x00-\x1f\x7f]/.test(b)
+
 // null when git could not tell (no such branch, unknown commit).
 export async function isIn($: Dollar, root: string, commit: string, base: string): Promise<boolean | null> {
   if (!HASH.test(commit)) return null
@@ -20,7 +23,7 @@ export const LANDED = 'landed'
 // One word group per approved build pack. A squash or rebase gives the work another commit, so "not on" is never "missing".
 export async function landedWords($: Dollar, run: RunFile | null, packs: PackFile[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
-  if (!run?.base || !run.root) return out // a hunt from before 0.16, or a project without a branch
+  if (!plainBranch(run?.base) || !run?.root) return out // a hunt from before 0.16, or a project without a branch
   for (const p of approvedBuilds(packs)) {
     // The verdict names the commit that was approved; the pack's own file must agree.
     const v = await readVerdict($, run.id, p.name).catch(() => null)

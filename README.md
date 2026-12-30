@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.16.0-FA5252" alt="version 0.16.0">
+  <img src="https://img.shields.io/badge/version-0.17.0-FA5252" alt="version 0.17.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -129,6 +129,16 @@ Then, from a fresh session in your project:
       </picture>
       <br><code>/bloodhound:litter &lt;goal&gt;</code>
       <br><b>Pick from design variants</b> made side by side.
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/commands/unleash-dark.png">
+        <img src="assets/commands/unleash-light.png" alt="The hound pulls at its chain until a red link snaps, and it is off" width="50%">
+      </picture>
+      <br><code>/bloodhound:unleash &lt;subject&gt;</code>
+      <br><b>Find everything about a subject.</b> Round after round, with all of the above, until nothing new turns up. Runs for hours or days and asks every 8 hours whether to go on. The most expensive command by far.
     </td>
   </tr>
   <tr>

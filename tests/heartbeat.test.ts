@@ -43,3 +43,8 @@ test('silent is the one rule behind the howl and the pane', () => {
   expect(silent(pack({ status: 'review' }), NOW, LIMITS)).toBe(false)
   expect(silent(pack({ lastProgressAt: 'x' }), NOW, LIMITS)).toBe(false)
 })
+
+test('a pack that waits for a background task howls four times later, and says so', () => {
+  expect(howls([pack({ background: true, lastProgressAt: ago(119) })], NOW, LIMITS)).toEqual([])
+  expect(howls([pack({ background: true, lastProgressAt: ago(121) })], NOW, LIMITS)[0]!.text).toContain('121 min (it waits for a background task)')
+})

@@ -124,7 +124,7 @@ test('stop lists cleanup', async () => {
   const s = setup({ alphaName: 'sid-me', role: { role: 'alpha', run: 'r1', name: null }, packs: { a: { sessionId: 'sa', cwd: '/w/a' }, r: { kind: 'research', cwd: '/w/r' }, b: { cwd: null, oldSessions: ['so'] } } })
   const lines = (await stop(s.$)).text.split('\n')
   expect(lines[0]).toBe('Hunt r1 ended. 3 packs released.')
-  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch --list "bloodhound/*" (the branch of a could not be read)', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made'])
+  expect(lines.slice(1)).toEqual(['Clean up:', 'git worktree remove "/w/a"', 'git branch --list "bloodhound/*" (the branch of a could not be read)', 'session sa (a)', 'session so (b)', 'check git worktree list for worktrees claude --bg made', 'Proof card: /h/.claude/bloodhound/runs/r1/proof.md (private names possible: read it before sharing).'])
 })
 
 test('stop: stops every pack session itself and names the branch the worktree really has', async () => {

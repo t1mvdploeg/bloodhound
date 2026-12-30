@@ -14,6 +14,7 @@ Verdict: always the `verdict` tool, never a typed prefix. The mod logs the verdi
 - all met: `verdict({ pack, approved: true, notes, commit })` with the full hash (`git rev-parse HEAD`) of the commit you reviewed; it must equal the commit the pack signed off with, or the mod refuses. The commit is pinned: a later commit reopens the pack.
 - otherwise: `verdict({ pack, approved: false, notes, commit })` where notes is `1) ... 2) ...`. A build pack's rejection names the signed commit too, or the mod refuses it (a research or check pack without a commit: leave it out). Each item concrete and checkable (file, screen, width, test name, expected vs. actual). No vague remarks.
 - refused because the tests took too long or the command is wrong: call `add_pack` again with the same name, kind and cwd and a better `verify` (or `verifyBy: 'alpha'`), then give the verdict again.
+- refused because the pack changed what judges its work (a test removed, skipped or with fewer assertions, a test script, the CI): open each one in the diff. Honest (the feature is gone, the check moved): give the verdict again with `loosened`, one reason per point. Not honest, or you cannot tell: reject and ask for the test back. `not compared` in the result: look yourself.
 - refused because the tests failed: reject with that output. Rerun a red test once first if it looks like chance; a test that comes and goes is a finding too.
 - the look of a taste stop: `verdict({ pack, piece: 'taste', approved, by, notes })`, see the loop in the alpha skill.
 

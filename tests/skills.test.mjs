@@ -13,7 +13,7 @@ test('the README lists every command, and no command that is not there', () => {
 
 // Commands that look alike are told apart in their descriptions: that is what decides which one runs.
 test('neighbours name each other', () => {
-  for (const [a, b] of [['bite', 'nose'], ['bite', 'trail'], ['prowl', 'nose'], ['prowl', 'fetch'], ['stalk', 'fetch'], ['show', 'report'], ['report', 'show'], ['fetch', 'stalk'], ['nose', 'prowl'], ['nose', 'bite'], ['trail', 'bite']])
+  for (const [a, b] of [['bite', 'nose'], ['bite', 'trail'], ['prowl', 'nose'], ['prowl', 'fetch'], ['stalk', 'fetch'], ['show', 'report'], ['report', 'show'], ['fetch', 'stalk'], ['nose', 'prowl'], ['nose', 'bite'], ['trail', 'bite'], ['fetch', 'unleash'], ['unleash', 'fetch'], ['unleash', 'prowl'], ['unleash', 'alpha']])
     assert.match(about[a], new RegExp(`Not (?:for|to) [^.]*: use (?:[a-z]+, )*${b}\\b`), `${a} does not send the user to ${b}`)
 })
 

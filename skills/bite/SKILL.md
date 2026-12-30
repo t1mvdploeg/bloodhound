@@ -56,6 +56,8 @@ Read the proof and the code around it yourself, and write down the likely causes
 
 One build pack, `fix`, started `from` the pinned commit of `proof`. `verify` runs the new test and the project's tests, joined with `&&`. Models: the review model for causes and their pups, unless the intake says otherwise. The brief of `fix` holds the proven cause with its evidence and the causes that were ruled out, and says: repair it where it starts, not where it shows; the new test stays as it is.
 
+`start_pack` warns that the tests are red on the start commit: here that is right, as long as the new test is the only red one.
+
 When you approve, check that the test was not changed (`git diff <pinned of proof>..<commit> -- <test file>`), and that the cause is gone rather than hidden (a retry, a wait or a caught error around it is hiding).
 
 ## Finish

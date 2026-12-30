@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { alphaAlive, rollCost, summaryLine } from './rules'
-import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, setCurrentRun, writeAlpha } from './runs'
+import { slug as baseSlug, SAFE_CWD, appendLog, currentRun, limitsFor, listPacks, newPack, readAlpha, readPack, readRun, readVerdict, runDir, setCurrentRun, writeAlpha } from './runs'
 import { getRole, setRole } from './role'
 import { claim, esc, liveOwner, me, onDone, packActivate, tell } from './pack'
 import { closePanes, openPanes, statusWord } from './panes'
@@ -8,6 +8,7 @@ import { worktreeBranch, worktreeHead } from './git'
 import { dirty } from './verify'
 import { LANDED, landedWords } from './landed'
 import { stopSession } from './sessions'
+import { proofCard } from './proof'
 
 type On = Parameters<Register>[0]
 type Dollar = any
@@ -89,8 +90,17 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
   for (const p of packs) if (p.kind === 'build' && p.cwd) branches.set(p.name, await worktreeBranch($, p.cwd).catch(() => null))
   const SAFE_REF = /^[A-Za-z0-9_./-]+$/
   // Only the quick look: tests on the merged result are check_landed's, before the stop.
-  const landed = await landedWords($, await readRun($, run).catch(() => null), packs).catch(() => ({}) as Record<string, string>)
+  const rf = await readRun($, run).catch(() => null)
+  const landed = await landedWords($, rf, packs).catch(() => ({}) as Record<string, string>)
   const loose = Object.entries(landed).filter(([, w]) => w !== LANDED)
+  // The words of check_landed also say whether the merged tests were green: they stand while the quick look agrees.
+  const said = Object.fromEntries(Object.entries(landed).map(([n, w]) => [n, w === LANDED && rf?.landed?.[n]?.startsWith(LANDED) ? rf.landed[n]! : w]))
+  const proof = `${await runDir($, run)}/proof.md`
+  const proven = rf ? await Promise.resolve().then(async () => {
+    const verdicts = Object.fromEntries(await Promise.all(packs.map(async (p) => [p.name, await readVerdict($, run, p.name).catch(() => null)] as const)))
+    await $.fs.write(proof, proofCard({ ...rf, landed: said }, packs, verdicts, await readAlpha($, run).catch(() => null), new Date(await $.clock.now()).toISOString()))
+    return true
+  }).catch(() => false) : false
   // The register knows what was made; the alpha does the removing, so nothing is deleted unasked.
   const cleanup = [
     ...loose.map(([name, w]) => `NOT MERGED: ${name} (${packs.find((p) => p.name === name)!.pinned!.slice(0, 12)}): ${w}. Keep its worktree and branch${SAFE_CWD.test(packs.find((p) => p.name === name)!.cwd ?? '') ? ` (${packs.find((p) => p.name === name)!.cwd})` : ''} until the user knows where the work is`),
@@ -109,7 +119,7 @@ export async function stop($: Dollar, note?: string): Promise<{ text: string; st
     ...left,
     'check git worktree list for worktrees claude --bg made',
   ]
-  return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup].join('\n'), stopped: true }
+  return { text: [`Hunt ${run} ended. ${packs.length} pack${packs.length === 1 ? '' : 's'} released.`, 'Clean up:', ...cleanup, ...(proven ? [`Proof card: ${proof} (private names possible: read it before sharing).`] : [])].join('\n'), stopped: true }
 }
 
 const COMMANDS = [

@@ -2,7 +2,8 @@
 import { appendLog, locked, MODEL_NAME, modelsFor, modifyJson, modifyPack, readPack, readRun, runDir, safeId, SAFE_CWD } from './runs'
 import { heldBy, isFullHash } from './pack'
 import { halfMade, worktreeHead } from './git'
-import type { RunFile } from './types'
+import { copyIncluded } from './include'
+import type { PackFile, RunFile } from './types'
 
 type Dollar = any
 type Res = Promise<{ result: string; deny?: undefined } | { deny: string; result?: undefined }>
@@ -80,7 +81,9 @@ export async function reportCwdProject($: Dollar, run_: string, cwd: string): Pr
   return full.toLowerCase() === `${here}/${tail}`.toLowerCase() ? here : null
 }
 
-export async function onStartPack($: Dollar, run_: string, e: any): Res {
+// `before` runs in a build pack's new worktree, right before its session starts; it warns, and refuses only when the hunt was paused meanwhile. `start`: the
+// commit it was made on, null when the branch has work of an earlier start.
+export async function onStartPack($: Dollar, run_: string, e: any, before?: (p: PackFile, cwd: string, start: string | null) => Promise<{ note: string; deny?: string }>): Res {
   const name = String(e.pack ?? '')
   const p = await readPack($, run_, name).catch(() => null)
   if (!p) return { deny: `bloodhound: no pack ${name}; register it with add_pack first.` }
@@ -113,17 +116,17 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
   if (!exe) return { deny: 'bloodhound: claude.exe not found; start the pack by hand (see the alpha skill).' }
 
   // A build pack gets its worktree here, unless a restart finds it already there.
-  let made = ''
+  let made = '', fresh = false, startedOn: string | null = null
   if (p.kind === 'build') {
     if (await halfMade($, cwd)) return { deny: halfDeny(cwd) }
     if (!(await worktreeHead($, cwd))) {
       const no = await notIgnored($, project)
       if (no) return { deny: no }
       const branch = `bloodhound/${run_}/${name}`
-      const fresh = await addWorktree($, project, cwd, [cwd, '-b', branch, ...(from ? [from] : [])])
+      const first = await addWorktree($, project, cwd, [cwd, '-b', branch, ...(from ? [from] : [])])
       // The branch survives a removed worktree (an earlier start): only then use it again; any other error is shown.
-      const exists = fresh?.exitCode !== 0 && /already exists/i.test(`${fresh?.stderr ?? ''}`)
-      const again = exists ? await addWorktree($, project, cwd, [cwd, branch]) : fresh
+      const exists = first?.exitCode !== 0 && /already exists/i.test(`${first?.stderr ?? ''}`)
+      const again = exists ? await addWorktree($, project, cwd, [cwd, branch]) : first
       if (again?.exitCode !== 0) return { deny: `bloodhound: git worktree add failed: ${firstLine(again)}` }
       // An old branch tip is not the commit asked for (an integration commit made since).
       if (from && (await worktreeHead($, cwd)) !== from.toLowerCase())
@@ -132,6 +135,8 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
       const start = await worktreeHead($, cwd)
       if (!exists && !p.startCommit) await modifyPack($, run_, name, (x) => ({ ...x, startCommit: start }))
       made = ` New worktree on ${branch}${from ? ` from ${from.slice(0, 12)}` : ''}.`
+      fresh = true
+      startedOn = exists ? null : start
     } else if (from && (await worktreeHead($, cwd)) !== from.toLowerCase()) {
       return { deny: `bloodhound: the worktree ${cwd} already exists on another commit than ${from}. Remove it or start without from.` }
     }
@@ -145,6 +150,12 @@ export async function onStartPack($: Dollar, run_: string, e: any): Res {
   const target = `${cwd}/.claude/settings.local.json`
   const text = await $.fs.read(settings).catch(() => null)
   if (text !== null && (await $.fs.read(target).catch(() => null)) === null) await $.fs.write(target, text)
+  if (!noGit) made += await copyIncluded($, project, cwd)
+  if (fresh && before) {
+    const b = await before(p, cwd, startedOn).catch(() => ({ note: '', deny: undefined }))
+    if (b.deny) return { deny: `${b.deny} The worktree of ${name} is ready: call start_pack again later.${b.note}` }
+    made += b.note
+  }
 
   const path = `${await runDir($, run_)}/briefs/${name}.md`
   await $.fs.write(path, `${brief}\n`)
