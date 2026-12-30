@@ -44,6 +44,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/alpha-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/alpha-dark.png">
         <img src="assets/commands/alpha-light.png" alt="The hound lifts its head and howls; two smaller hounds come trotting in" width="100%">
       </picture>
@@ -52,6 +53,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/bite-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/bite-dark.png">
         <img src="assets/commands/bite-light.png" alt="The hound grabs a fleeing bug and shakes it until it falls apart" width="100%">
       </picture>
@@ -62,6 +64,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/fetch-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/fetch-dark.png">
         <img src="assets/commands/fetch-light.png" alt="The hound runs off and brings back a sheet with a source mark" width="100%">
       </picture>
@@ -70,6 +73,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/prowl-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/prowl-dark.png">
         <img src="assets/commands/prowl-light.png" alt="The hound sneaks through grass made of brackets and pricks up an ear at a glint" width="100%">
       </picture>
@@ -80,6 +84,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/nose-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/nose-dark.png">
         <img src="assets/commands/nose-light.png" alt="The hound sniffs along lines of code; a wrong sign turns red" width="100%">
       </picture>
@@ -88,6 +93,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/trail-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/trail-dark.png">
         <img src="assets/commands/trail-light.png" alt="The hound follows red drops from browser window to browser window and ticks each one" width="100%">
       </picture>
@@ -98,6 +104,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/sniff-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/sniff-dark.png">
         <img src="assets/commands/sniff-light.png" alt="The hound sniffs a parcel, a tick appears and the parcel leaves" width="100%">
       </picture>
@@ -106,6 +113,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/stalk-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/stalk-dark.png">
         <img src="assets/commands/stalk-light.png" alt="The hound creeps after a hare and freezes each time it looks round" width="100%">
       </picture>
@@ -116,6 +124,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/dig-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/dig-dark.png">
         <img src="assets/commands/dig-light.png" alt="The hound digs in a ground of zeros and ones until a bone lies bare" width="100%">
       </picture>
@@ -124,6 +133,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/litter-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/litter-dark.png">
         <img src="assets/commands/litter-light.png" alt="Three different pups hop in front of the hound; one is chosen" width="100%">
       </picture>
@@ -134,6 +144,7 @@ Then, from a fresh session in your project:
   <tr>
     <td colspan="2" align="center" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/unleash-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/unleash-dark.png">
         <img src="assets/commands/unleash-light.png" alt="The hound pulls at its chain until a red link snaps, and it is off" width="50%">
       </picture>
@@ -144,6 +155,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/report-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/report-dark.png">
         <img src="assets/commands/report-light.png" alt="A sheet fills with text and a chart; the hound signs it with a red paw print" width="100%">
       </picture>
@@ -152,6 +164,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/show-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/show-dark.png">
         <img src="assets/commands/show-light.png" alt="Curtains open on the hound on a podium next to a slide with a growing chart" width="100%">
       </picture>
@@ -162,6 +175,7 @@ Then, from a fresh session in your project:
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/kennel-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/kennel-dark.png">
         <img src="assets/commands/kennel-light.png" alt="Pups look out of a dog house while the tally above it changes" width="100%">
       </picture>
@@ -170,6 +184,7 @@ Then, from a fresh session in your project:
     </td>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/commands/scent-still.png">
         <source media="(prefers-color-scheme: dark)" srcset="assets/commands/scent-dark.png">
         <img src="assets/commands/scent-light.png" alt="The hound sniffs at an old boot and a trail starts from it" width="100%">
       </picture>
