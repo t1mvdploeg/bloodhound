@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml"><img src="https://github.com/t1mvdploeg/bloodhound/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/version-0.18.1-FA5252" alt="version 0.18.1">
+  <img src="https://img.shields.io/badge/version-0.18.2-FA5252" alt="version 0.18.2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -38,23 +38,46 @@ Then, from a fresh session in your project:
 
 <p align="center"><i>The alpha pane during a real hunt: one pack needs a decision, one is approved.</i></p>
 
-## Commands
+## Which command do I need?
 
-**Something has to be made? Use `alpha`.** Code, a site, or a document that needs research first: it splits the job, has it done and checks it. When in doubt, this is the one.
+**Start with `alpha`.** It is for everything that has to be made: code, a site, or a document that needs research first. It splits the job over several sessions, has it done and checks it. If you only ever use `alpha`, you use Bloodhound well.
 
-**The other commands do one thing, in a fixed way that `alpha` does not follow by itself:**
+The other commands each do one thing, in a fixed way. Find your line:
 
-| Your situation | Use |
+| You want | Type |
 | --- | --- |
-| You only want an answer or ideas, nothing made | `fetch`, `stalk`, `prowl`, `dig` or `unleash` |
-| You do not know yet how it should look | `litter`, then `alpha` |
-| A bug came back after it was “fixed” | `bite` |
-| You want to check what is already there, whoever made it | `sniff` |
-| Someone else has to see the result | `report` or `show` |
+| Something built or changed | `alpha build the export feature` |
+| Your documents read and turned into something | `alpha read docs/ and write an advice report` |
+| To choose from a few designs first | `litter a new pricing page` |
+| A bug gone that keeps coming back | `bite the total is wrong in February` |
+| To know if it can go live | `sniff` |
+| One question answered | `fetch which invoice tools have an API?` |
+| Everything about a subject | `unleash heat pumps in old houses` |
+| To know a company before a meeting | `stalk Acme Ltd` |
+| Ideas for your project | `prowl` |
+| To know how somebody else’s app works | `dig path/to/app.exe` |
+| To send the result to someone | `report` |
+| To present the result | `show` |
 
-A new feature from start to end: `prowl` for the idea, `litter` for the look, `alpha` to build it, `sniff` before it ships, `show` to present it. Skip what you do not need.
+Every command starts with `/bloodhound:`, so `/bloodhound:alpha build the export feature`.
 
-### The normal way
+### Questions you may have
+
+**Can `alpha` do research too?** Yes, as part of a job: it looks things up, checks the sources and then makes what you asked for. Take `fetch` when the answer is all you need.
+
+**`alpha` checks its own work. Why is there a `sniff`?** `alpha` checks what it made in this hunt. `sniff` checks what is there, whoever made it, and uses the app like a visitor.
+
+**`fetch` or `unleash`?** `fetch` answers one question in one round. `unleash` follows every lead it finds, for hours or days, and costs many times more. Not sure: `fetch`.
+
+**Can `alpha` work on while I am away?** Yes. Say so when it asks its questions. It works until everything is approved, waits when your usage limit is reached and goes on after the reset. Questions for you go on a list. It never merges, pushes, deletes or spends money without your yes. Your computer has to stay on.
+
+**Can I unleash `alpha`?** Not in one command: `unleash` finds out, `alpha` makes. Run them one after the other: `unleash` the subject, read the result, then `alpha build this, based on docs/unleash/<subject>/`. `alpha` stops when your goal is met; it does not keep improving by itself.
+
+**In what order?** For something new: `prowl` for the idea, `litter` for the look, `alpha` to make it, `sniff` before it goes live, `show` to present it. Skip what you do not need.
+
+## All commands
+
+### Make something
 
 <p>
 <picture>
