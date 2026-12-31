@@ -10,7 +10,7 @@ Used by `/bloodhound:sniff app` on its own, and by a whole sniff for its user fl
 - `[flows]`: the flows to test, for example `signup checkout`. Without them, propose the flows in the intake.
 - `fix` as the last word: after the check, build fixes and retest them (see Fix and retest).
 
-Claude in Chrome must be connected: packs and their pups click in the user's Chrome, each in a tab of its own.
+Claude in Chrome must be connected: packs and their pups click in the user's Chrome, each in a tab of its own. Check it yourself before you register the first flow pack, and again before each next one: load `tabs_context_mcp` with ToolSearch and call it with `createIfEmpty: true`. When it says the extension is not connected, call it once more; still not: start no flow pack (it cannot sign off without screenshots), tell the user to open the Chrome profile that has the Claude extension and sign in there with the account of Claude Code, and go on with the other parts. A flow that did not run for this reason is `not checked` in `overview.md`, with the error text. A flow pack that loses Chrome halfway and cannot sign off is handled the same way: note it in `overview.md` and leave the pack to `stop_run`.
 
 ## Intake
 
@@ -49,7 +49,7 @@ If a pack says the HEAD moved, put the report worktree back on its recorded comm
 
 ## Finish without fix
 
-When every flow is approved, write `docs/qa/<topic>/overview.md` yourself: per flow green or red, then the confirmed faults by severity (critical first), each with the flow, the steps and the screenshot path, then the rejected findings in a line each. Give the user the overview and follow Finish in the alpha skill.
+When every flow is approved or `not checked` (no Chrome, see Scope), write `docs/qa/<topic>/overview.md` yourself: per flow green, red or not checked, then the confirmed faults by severity (critical first), each with the flow, the steps and the screenshot path, then the rejected findings in a line each. Give the user the overview and follow Finish in the alpha skill.
 
 ## Fix and retest (with `fix`)
 

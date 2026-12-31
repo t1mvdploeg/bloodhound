@@ -59,7 +59,7 @@ On `<name> signed off for review.`: angle packs as in the code part's Review, fl
 
 ## Overview
 
-When every pack is approved, write `docs/release/<topic>/overview.md` yourself:
+When every pack is approved, or is a flow that could not run without Chrome (see Scope in the app part), write `docs/release/<topic>/overview.md` yourself:
 1. The first line is one of three, with the reason in one sentence:
    - `Not ready`: a confirmed finding of medium or higher, or a failing check;
    - `Not fully checked: <parts>`: nothing is red, but a chosen part did not run (for example the leak check script is missing), or a flow or the oplevercheck ran against an app whose commit is not verified (see Which commit ran in the app part). Such a part is `not checked` for this commit, with its result next to it. Never `Ready` while a chosen part is `not checked`;
