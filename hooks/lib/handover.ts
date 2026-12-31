@@ -39,13 +39,18 @@ async function ran($: Dollar, argv: string[]): Promise<boolean> {
   return Promise.resolve().then(() => $.process.run(argv, { timeoutMs: 30_000 })).then((r: any) => r.exitCode === 0, () => false)
 }
 
+// An open Terminal can hold the variables of the Claude session that started it; they would make the new alpha a child
+// session without a transcript. Through sh, because the user's own shell may be fish.
+const CLEAN = `sh -c 'for v in $(env | sed -nE "s/^(CLAUDE[A-Z0-9_]*|NO_COLOR)=.*/\\1/p"); do unset "$v"; done; exec "$0" "$@"'`
+
 // Never through Git Bash or cmd: they change the leading `/bloodhound:...` or break the quotes.
 async function openTerminal($: Dollar, root: string, name: string, run: string): Promise<{ ok: boolean; paste: string }> {
   const claude = `claude --remote-control ${name} -n ${name} '/bloodhound:alpha resume ${run}'`
   if ((await $.env.get('OS')) !== 'Windows_NT') {
-    const line = `cd ${shq(root)} && ${claude}`
-    const ok = await ran($, ['osascript', '-e', 'on run argv', '-e', 'tell application "Terminal" to do script (item 1 of argv)', '-e', 'end run', line])
-    return { ok, paste: line }
+    const cd = `cd ${shq(root)} && `
+    // env -i: a Terminal that starts now keeps the environment of its starter, for every later window too.
+    const ok = await ran($, ['env', '-i', 'osascript', '-e', 'on run argv', '-e', 'tell application "Terminal" to do script (item 1 of argv)', '-e', 'end run', `${cd}${CLEAN} ${claude}`])
+    return { ok, paste: `${cd}${claude}` }
   }
   // A new tab inherits these and then has no colours and no transcript; `env` of process.run can only add.
   const command = `Get-ChildItem Env:CLAUDE*, Env:NO_COLOR -ErrorAction SilentlyContinue | Remove-Item; ${claude}`

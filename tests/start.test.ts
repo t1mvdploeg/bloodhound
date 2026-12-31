@@ -33,6 +33,8 @@ const setup = (pack: any = {}, o: { win?: boolean; gitFails?: boolean; bgFails?:
         return { exitCode: 0, stdout: '', stderr: '' }
       }
       if (argv.includes('agents')) return { exitCode: 0, stdout: '[]', stderr: '' }
+      if (o.exe === false) throw new Error('ENOENT')
+      if (argv[1] === '--version') return { exitCode: 0, stdout: '2.1.346 (Claude Code)', stderr: '' }
       if (o.timeout) throw new Error('timed out')
       return o.bgFails ? { exitCode: 1, stdout: '', stderr: 'folder not trusted' } : { exitCode: 0, stdout: 'Started background session 1a2b3c4d\n', stderr: '' }
     } },
@@ -50,7 +52,7 @@ test('start_pack: worktree from a commit, settings copied, brief written, claude
   const s = setup()
   const r = await onStartPack(s.$, 'r1', { pack: 'a', brief: 'Build it.\nLine two.', from: SHA })
   expect(r.result).toBe(`Started pack a (session 1a2b3c4d) in ${WT}. New worktree on bloodhound/r1/a from ${SHA.slice(0, 12)}. Brief: ${DIR}/briefs/a.md.`)
-  expect(s.runs[1]).toEqual({ argv: ['git', '-C', '/w', 'worktree', 'add', WT, '-b', 'bloodhound/r1/a', SHA], cwd: '/w', timeoutMs: 600_000 })
+  expect(s.runs.find((x) => x.argv.includes('worktree'))).toEqual({ argv: ['git', '-C', '/w', 'worktree', 'add', WT, '-b', 'bloodhound/r1/a', SHA], cwd: '/w', timeoutMs: 600_000 })
   expect(s.files[`${WT}/.claude/settings.local.json`]).toBe('{"x":1}')
   expect(s.files[`${DIR}/briefs/a.md`]).toBe('Build it.\nLine two.\n')
   const bg = s.runs.find((x) => x.argv.includes('--bg'))!
@@ -63,7 +65,7 @@ test('start_pack: on Windows claude.exe behind the npm shim is called, never cmd
   await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })
   expect(s.runs.find((x) => x.argv.includes('--bg'))!.argv[0]).toBe('D:/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe')
   expect(s.runs.some((x) => x.argv[0] === 'cmd')).toBe(false)
-  expect((await onStartPack(setup({}, { win: true, exe: false }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('claude.exe not found')
+  expect((await onStartPack(setup({}, { win: true, exe: false }).$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('the claude command was not found')
 })
 
 test('start_pack: a research pack gets the marker line', async () => {
@@ -134,6 +136,12 @@ test('start_pack: an existing branch is reused only when git says so, and never 
   g.$.process.run = async (argv: string[], init: any) => (argv.includes('add') ? (adds++, { exitCode: 128, stdout: '', stderr: 'fatal: disk full' }) : real(argv, init))
   expect((await onStartPack(g.$, 'r1', { pack: 'a', brief: 'b' })).deny).toBe('bloodhound: git worktree add failed: fatal: disk full')
   expect(adds).toBe(1)
+})
+
+test('start_pack: without the claude command nothing is made and the alpha hears why', async () => {
+  const s = setup({}, { exe: false })
+  expect((await onStartPack(s.$, 'r1', { pack: 'a', brief: 'b' })).deny).toContain('the claude command was not found')
+  expect(s.runs.some((x) => x.argv.includes('worktree') || x.argv.includes('--bg'))).toBe(false)
 })
 
 test('start_pack: a claude --bg that does not answer is not reported as a failure to start by hand', async () => {

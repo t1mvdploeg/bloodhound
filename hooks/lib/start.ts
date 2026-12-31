@@ -13,9 +13,9 @@ const fwd = (p: string) => p.split(String.fromCharCode(92)).join('/').replace(/\
 export const projectOf = (cwd: string): string | null => /^(.+)\/\.claude\/worktrees\/[^/]+$/.exec(fwd(cwd))?.[1] ?? null
 
 // `claude` without a shell: on Windows the npm shim is a .cmd that only cmd starts, and cmd mangles a multi-line
-// argument, so the real claude.exe behind it is used. null when none is found.
-async function claudeExe($: Dollar): Promise<string[] | null> {
-  if ((await $.env.get('OS')) !== 'Windows_NT') return ['claude']
+// argument, so the real claude.exe behind it is used. null when none is found: the Mac app alone brings no `claude`.
+async function claudeExe($: Dollar, cwd: string): Promise<string[] | null> {
+  if ((await $.env.get('OS')) !== 'Windows_NT') return (await run($, ['claude', '--version'], cwd)) ? ['claude'] : null
   const ok = async (p: string) => (await Promise.resolve().then(() => $.fs.stat(p)).catch(() => null))?.kind === 'file'
   const appData = await $.env.get('APPDATA')
   const npm = appData ? `${fwd(appData)}/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe` : ''
@@ -112,8 +112,8 @@ export async function onStartPack($: Dollar, run_: string, e: any, before?: (p: 
   const role = p.kind === 'check' ? 'review' : 'build'
   const model = (typeof e.model === 'string' && e.model.trim()) || p.model || modelsFor(await readRun($, run_).catch(() => null))[role]
   if (!MODEL_NAME.test(model)) return { deny: 'bloodhound: that model name is not valid.' }
-  const exe = await claudeExe($)
-  if (!exe) return { deny: 'bloodhound: claude.exe not found; start the pack by hand (see the alpha skill).' }
+  const exe = await claudeExe($, here)
+  if (!exe) return { deny: 'bloodhound: the claude command was not found, so no pack can start. Ask the user to install Claude Code for the terminal (https://code.claude.com/docs/en/setup) and to open a new session.' }
 
   // A build pack gets its worktree here, unless a restart finds it already there.
   let made = '', fresh = false, startedOn: string | null = null

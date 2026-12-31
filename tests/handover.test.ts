@@ -15,7 +15,7 @@ const setup = (o: { win?: boolean; cwd?: string; has?: string[] } = {}) => {
     env: { get: async (n: string) => ({ USERPROFILE: '/h', ...(o.win ? { OS: 'Windows_NT' } : {}) } as Record<string, string>)[n] },
     clock: { now: async () => now },
     session: { id: async () => 'alpha-1', cwd: async () => o.cwd ?? '/w' },
-    process: { run: async (argv: string[]) => { calls.push(argv); if (!has.includes(argv[0]!)) throw new Error('ENOENT'); return { exitCode: 0, stdout: '', stderr: '' } } },
+    process: { run: async (argv: string[]) => { calls.push(argv); if (!has.includes(argv[0] === 'env' ? argv[2]! : argv[0]!)) throw new Error('ENOENT'); return { exitCode: 0, stdout: '', stderr: '' } } },
   }
   return { $, files, calls, later: (ms: number) => { now += ms } }
 }
@@ -54,11 +54,11 @@ test('handover_alpha: without Windows Terminal a pwsh window, without pwsh power
   }
 })
 
-test('handover_alpha: macOS opens a Terminal window with the command as an argument', async () => {
+test('handover_alpha: macOS opens a Terminal window without the variables of this session, the command as an argument', async () => {
   const s = setup({ cwd: "/w/o'neil/my work/.claude/worktrees/bh-a" })
   expect((await onHandoverAlpha(s.$, 'r4', { text: 'x' })).result).toBeTruthy()
-  expect(s.calls).toEqual([['osascript', '-e', 'on run argv', '-e', 'tell application "Terminal" to do script (item 1 of argv)', '-e', 'end run',
-    `cd '/w/o'\\''neil/my work' && ${claude('r4')}`]])
+  expect(s.calls).toEqual([['env', '-i', 'osascript', '-e', 'on run argv', '-e', 'tell application "Terminal" to do script (item 1 of argv)', '-e', 'end run',
+    `cd '/w/o'\\''neil/my work' && sh -c 'for v in $(env | sed -nE "s/^(CLAUDE[A-Z0-9_]*|NO_COLOR)=.*/\\1/p"); do unset "$v"; done; exec "$0" "$@"' ${claude('r4')}`]])
 })
 
 test('handover_alpha: when nothing starts, the refusal gives the command to paste and a new try is free', async () => {
